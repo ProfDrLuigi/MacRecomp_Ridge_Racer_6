@@ -1,0 +1,180 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Ridge Racer 6 (macOS)",
+  "repo": "ProfDrLuigi/MacRecomp_Ridge_Racer_6",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Ridge Racer 6 Xbox 360 disc image (Europe)",
+      "help": "Choose your own European Ridge Racer 6 ISO (title ID 4E4D07D3, game version 0.0.0.4). The native importer verifies the executable and keeps the extracted game data.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "Ridge Racer 6.app"
+    ],
+    "args": [
+      "--play",
+      "--data-root={data}",
+      "--"
+    ]
+  },
+  "prepare": {
+    "program": [
+      "Ridge Racer 6.app"
+    ],
+    "args": [
+      "--prepare-only",
+      "{input:game}",
+      "--data-root={data}"
+    ],
+    "done": [
+      "{data}/game/.rr6-ready",
+      "{data}/game/default.xex",
+      "{data}/game/RRM2.DAT"
+    ],
+    "keeps_copy": true
+  },
+  "system": {
+    "macos": {
+      "version": "26.6",
+      "graphics": {
+        "metal": "4"
+      }
+    }
+  },
+  "saves": [
+    "{data}/userdata/B13EBABEBABEBABE",
+    "{data}/userdata/achievements",
+    "{data}/rr6_recomp.toml"
+  ],
+  "folders": {
+    "game": [
+      {
+        "path": "{data}/game"
+      }
+    ],
+    "saves": [
+      {
+        "path": "{data}/userdata/B13EBABEBABEBABE"
+      }
+    ]
+  },
+  "exit_codes": {
+    "1": "The game could not start or the disc image could not be imported. Check the original European ISO, available disk space and log files."
+  },
+  "settings": [
+    {
+      "id": "language",
+      "label": "Language",
+      "group": "Game",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Launcher preference",
+          "args": []
+        },
+        {
+          "label": "English",
+          "args": [
+            "--user_language=1"
+          ]
+        },
+        {
+          "label": "日本語",
+          "args": [
+            "--user_language=2"
+          ]
+        },
+        {
+          "label": "Deutsch",
+          "args": [
+            "--user_language=3"
+          ]
+        },
+        {
+          "label": "Français",
+          "args": [
+            "--user_language=4"
+          ]
+        },
+        {
+          "label": "Español",
+          "args": [
+            "--user_language=5"
+          ]
+        },
+        {
+          "label": "Italiano",
+          "args": [
+            "--user_language=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "display",
+      "label": "Display mode",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Launcher preference",
+          "args": []
+        },
+        {
+          "label": "Windowed",
+          "args": [
+            "--fullscreen=false"
+          ]
+        },
+        {
+          "label": "Fullscreen",
+          "args": [
+            "--fullscreen=true"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "resolution",
+      "label": "Render resolution",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Launcher preference",
+          "args": []
+        },
+        {
+          "label": "720p (1×)",
+          "args": [
+            "--resolution_scale=1"
+          ]
+        },
+        {
+          "label": "1440p (2×)",
+          "args": [
+            "--resolution_scale=2"
+          ]
+        },
+        {
+          "label": "2160p (3×)",
+          "args": [
+            "--resolution_scale=3"
+          ]
+        }
+      ]
+    }
+  ]
+}

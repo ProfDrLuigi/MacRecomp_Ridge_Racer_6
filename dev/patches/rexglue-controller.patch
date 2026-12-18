@@ -1,0 +1,116 @@
+diff --git a/src/input/sdl/sdl_input_driver.cpp b/src/input/sdl/sdl_input_driver.cpp
+index c7c440d..6ff7044 100644
+--- a/src/input/sdl/sdl_input_driver.cpp
++++ b/src/input/sdl/sdl_input_driver.cpp
+@@ -17,12 +17,19 @@
+ #include <rex/cvar.h>
+ #include <rex/input/flags.h>
+ #include <rex/input/sdl/sdl_input_driver.h>
++#include <rex/input/sdl/pad_tuning.h>
+ #include <rex/logging.h>
+ #include <rex/ui/virtual_key.h>
+ 
+ REXCVAR_DEFINE_STRING(hid_mappings_file, "gamecontrollerdb.txt", "Input",
+                       "Path to SDL gamecontroller mappings file");
+ 
++REXCVAR_DEFINE_INT32(sdl_pad_deadzone, 0, "Input", "Additional radial stick dead zone, percent").range(0, 30);
++REXCVAR_DEFINE_INT32(sdl_pad_sensitivity, 100, "Input", "Stick sensitivity, percent").range(50, 200);
++REXCVAR_DEFINE_STRING(sdl_pad_profile, "xbox", "Input", "Controller button label profile").allowed({"xbox", "playstation", "nintendo"});
++REXCVAR_DEFINE_STRING(sdl_pad_mapping, "A,B,X,Y,LB,RB,Start,Back,LS,RS,Up,Down,Left,Right", "Input",
++                      "Physical SDL button for each virtual Xbox button").lifecycle(rex::cvar::Lifecycle::kInitOnly);
++
+ namespace rex::input::sdl {
+ 
+ namespace {
+@@ -220,6 +227,17 @@ X_RESULT SDLInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+     // Simulate an "untouched" controller. When we become active again the
+     // pressed buttons aren't lost and will be visible again.
+     std::memset(&out_state->gamepad, 0, sizeof(out_state->gamepad));
++  } else {
++    static const auto mapping = tuning::ParseMapping(REXCVAR_GET(sdl_pad_mapping));
++    auto& pad = out_state->gamepad;
++    pad.buttons = tuning::MapButtons(pad.buttons, mapping);
++    const int deadzone = REXCVAR_GET(sdl_pad_deadzone);
++    const int sensitivity = REXCVAR_GET(sdl_pad_sensitivity);
++    int16_t lx = pad.thumb_lx, ly = pad.thumb_ly, rx = pad.thumb_rx, ry = pad.thumb_ry;
++    tuning::TuneStick(lx, ly, deadzone, sensitivity);
++    tuning::TuneStick(rx, ry, deadzone, sensitivity);
++    pad.thumb_lx = lx; pad.thumb_ly = ly;
++    pad.thumb_rx = rx; pad.thumb_ry = ry;
+   }
+   return X_ERROR_SUCCESS;
+ }
+diff --git a/include/rex/input/sdl/pad_tuning.h b/include/rex/input/sdl/pad_tuning.h
+new file mode 100644
+index 0000000..b344a08
+--- /dev/null
++++ b/include/rex/input/sdl/pad_tuning.h
+@@ -0,0 +1,68 @@
++// Local controller tuning shared by the SDL driver and the macOS launcher.
++#pragma once
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdint>
++#include <string>
++#include <string_view>
++
++namespace rex::input::sdl::tuning {
++inline constexpr std::array<std::string_view, 14> names = {
++    "A", "B", "X", "Y", "LB", "RB", "Start", "Back", "LS", "RS",
++    "Up", "Down", "Left", "Right"};
++inline constexpr std::array<uint16_t, 14> bits = {
++    0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0x0010, 0x0020,
++    0x0040, 0x0080, 0x0001, 0x0002, 0x0004, 0x0008};
++using Mapping = std::array<size_t, names.size()>;
++inline constexpr Mapping identity = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
++inline constexpr uint16_t mapped_bits = 0xF3FF;
++
++inline Mapping ParseMapping(std::string_view encoded) {
++  Mapping result{};
++  std::array<bool, names.size()> used{};
++  for (size_t i = 0; i < result.size(); ++i) {
++    const size_t comma = encoded.find(',');
++    const auto token = encoded.substr(0, comma);
++    const auto found = std::find(names.begin(), names.end(), token);
++    if (found == names.end() || (comma == std::string_view::npos) != (i == result.size() - 1))
++      return identity;
++    const size_t index = static_cast<size_t>(found - names.begin());
++    if (used[index]) return identity;
++    used[index] = true;
++    result[i] = index;
++    if (comma != std::string_view::npos) encoded.remove_prefix(comma + 1);
++  }
++  return result;
++}
++inline std::string EncodeMapping(const Mapping& mapping) {
++  std::string result;
++  for (size_t i : mapping) {
++    if (!result.empty()) result += ',';
++    result += names[i];
++  }
++  return result;
++}
++inline uint16_t MapButtons(uint16_t input, const Mapping& mapping) {
++  uint16_t output = input & ~mapped_bits;
++  for (size_t i = 0; i < mapping.size(); ++i)
++    if (input & bits[mapping[i]]) output |= bits[i];
++  return output;
++}
++inline void TuneStick(int16_t& x, int16_t& y, int deadzone, int sensitivity) {
++  if (deadzone == 0 && sensitivity == 100) return;
++  const double nx = x / (x < 0 ? 32768.0 : 32767.0);
++  const double ny = y / (y < 0 ? 32768.0 : 32767.0);
++  const double radius = std::hypot(nx, ny);
++  const double dz = std::clamp(deadzone, 0, 30) / 100.0;
++  if (radius <= dz) { x = y = 0; return; }
++  const double magnitude = std::clamp((radius - dz) / (1.0 - dz), 0.0, std::sqrt(2.0));
++  const double scale = magnitude / radius * std::clamp(sensitivity, 50, 200) / 100.0;
++  auto axis = [scale](double value) -> int16_t {
++    value = std::clamp(value * scale, -1.0, 1.0);
++    return static_cast<int16_t>(std::lround(value * (value < 0 ? 32768.0 : 32767.0)));
++  };
++  x = axis(nx);
++  y = axis(ny);
++}
++}  // namespace rex::input::sdl::tuning
