@@ -7,7 +7,7 @@ Native Apple silicon wrapper for the Xbox 360 edition of **Ridge Racer 6**, base
 - Native ARM64 application for macOS 26.6 or later
 - Original 60 FPS racing, with Vulkan graphics translated to Metal through bundled MoltenVK
 - Resolution scaling, windowed or full-screen play, Retina presentation, FXAA, texture filtering and an optional Metal performance HUD
-- Six game languages: English, Japanese, German, French, Spanish and Italian
+- Six launcher and game languages: English, Japanese, German, French, Spanish and Italian. The launcher automatically follows the macOS language preferences.
 - SDL controller support, Xbox / PlayStation / Nintendo profiles, configurable digital buttons, keyboard controls, stick dead zone and sensitivity
 - Native launcher with ISO import, controller preview, vibration test and direct access to game data
 - Local saves, offline achievements and optional user-supplied DLC

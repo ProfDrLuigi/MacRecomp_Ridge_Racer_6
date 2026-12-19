@@ -52,7 +52,7 @@ index 40ce670..b1c2b58 100644
 +sdl_pad_sensitivity = 100
 +sdl_pad_mapping = "A,B,X,Y,LB,RB,Start,Back,LS,RS,Up,Down,Left,Right"
 diff --git a/macos/launcher.mm b/macos/launcher.mm
-index 611b1dc..5d3f094 100644
+index 611b1dc..dd4dff2 100644
 --- a/macos/launcher.mm
 +++ b/macos/launcher.mm
 @@ -3,6 +3,7 @@
@@ -63,15 +63,53 @@ index 611b1dc..5d3f094 100644
 
  #include <algorithm>
  #include <atomic>
-@@ -19,6 +20,7 @@
+@@ -19,12 +20,44 @@
  #include "settings.h"
 
  namespace fs = std::filesystem;
 +namespace pad = rex::input::sdl::tuning;
++
++// Use the first supported language in the macOS language preferences.
++// Localized UI text is stored in the signed app's standard .lproj resources.
++static NSBundle* gLauncherStrings;
++static NSString* L(NSString* key) NS_FORMAT_ARGUMENT(1);
++static NSString* L(NSString* key) {
++  return [gLauncherStrings localizedStringForKey:key value:key table:@"Launcher"] ?: key;
++}
++static void ApplySystemLanguage() {
++  NSArray* supported = @[@"en", @"de", @"fr", @"es", @"it", @"ja"];
++  NSString* code = @"en";
++  for (NSString* preferred in NSLocale.preferredLanguages) {
++    NSString* language = [NSLocale componentsFromLocaleIdentifier:preferred][NSLocaleLanguageCode];
++    if (language && [supported containsObject:language]) { code = language; break; }
++  }
++  NSString* path = [NSBundle.mainBundle pathForResource:code ofType:@"lproj"];
++  gLauncherStrings = path ? [NSBundle bundleWithPath:path] : nil;
++}
++
++static void BuildMenu() {
++  NSMenu* menu = [NSMenu new];
++  NSMenuItem* appMenu = [NSMenuItem new]; [menu addItem:appMenu];
++  appMenu.submenu = [NSMenu new];
++  [appMenu.submenu addItemWithTitle:L(@"Quit Ridge Racer 6") action:@selector(terminate:) keyEquivalent:@"q"];
++  NSMenuItem* editMenu = [NSMenuItem new]; editMenu.title = L(@"Edit"); [menu addItem:editMenu];
++  editMenu.submenu = [[NSMenu alloc] initWithTitle:L(@"Edit")];
++  for (NSArray* entry in @[@[L(@"Cut"), @"cut:", @"x"], @[L(@"Copy"), @"copy:", @"c"],
++                          @[L(@"Paste"), @"paste:", @"v"], @[L(@"Select All"), @"selectAll:", @"a"]])
++    [editMenu.submenu addItemWithTitle:entry[0] action:NSSelectorFromString(entry[1]) keyEquivalent:entry[2]];
++  NSApp.mainMenu = menu;
++}
 
  static void Error(NSString* message, bool headless) {
    fprintf(stderr, "%s\n", message.UTF8String);
-@@ -46,7 +48,7 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
+   if (!headless) {
+     NSAlert* alert = [NSAlert new];
+-    alert.messageText = @"Ridge Racer 6 could not start";
++    alert.messageText = L(@"Ridge Racer 6 could not start");
+     alert.informativeText = message;
+     [alert runModal];
+   }
+@@ -46,7 +79,7 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
    disc::Options options;
    options.image = iso;
    options.out = game;
@@ -80,25 +118,53 @@ index 611b1dc..5d3f094 100644
    NSWindow* window = nil;
    NSProgressIndicator* bar = nil;
    NSTextField* label = nil;
-@@ -56,7 +58,7 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
+@@ -55,15 +88,15 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
+   if (!headless) {
      window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 460, 150)
          styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-     window.title = @"Preparing Ridge Racer 6";
+-    window.title = @"Preparing Ridge Racer 6";
 -    label = [NSTextField labelWithString:@"Checking your USA disc image…"];
-+    label = [NSTextField labelWithString:@"Checking your Europe disc image…"];
++    window.title = L(@"Preparing Ridge Racer 6");
++    label = [NSTextField labelWithString:L(@"Checking your Europe disc image…")];
      label.frame = NSMakeRect(20, 100, 420, 28);
      [window.contentView addSubview:label];
      bar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20, 70, 420, 16)];
-@@ -99,7 +101,7 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
+     bar.indeterminate = NO;
+     bar.maxValue = 100;
+     [window.contentView addSubview:bar];
+-    NSButton* cancel = [NSButton buttonWithTitle:@"Cancel" target:control action:@selector(cancel:)];
++    NSButton* cancel = [NSButton buttonWithTitle:L(@"Cancel") target:control action:@selector(cancel:)];
+     cancel.frame = NSMakeRect(340, 20, 100, 32);
+     [window.contentView addSubview:cancel];
+     [window center];
+@@ -84,7 +117,7 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
+       if (total) {
+         const double percent = 100.0 * progress.done.load() / total;
+         bar.doubleValue = percent;
+-        label.stringValue = [NSString stringWithFormat:@"Copying game files: %.0f%% (about 6 GB)", percent];
++        label.stringValue = [NSString stringWithFormat:L(@"Copying game files: %.0f%% (about 6 GB)"), percent];
+       }
+       NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
+           untilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]
+@@ -97,13 +130,13 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
+   [window orderOut:nil];
+   if (result == disc::Result::kOk) return true;
    if (result == disc::Result::kCancelled) return false;
-   NSString* reason = @"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt.";
+-  NSString* reason = @"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt.";
++  NSString* reason = L(@"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt.");
    if (result == disc::Result::kWrongVersion)
 -    reason = @"This build needs the Ridge Racer 6 USA disc image. The executable on this image does not match.";
-+    reason = @"This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match.";
++    reason = L(@"This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match.");
    else if (result == disc::Result::kNotGameDisc || result == disc::Result::kDamaged || result == disc::Result::kUnsafeName)
-     reason = @"This is not a supported, intact Xbox 360 game disc image.";
+-    reason = @"This is not a supported, intact Xbox 360 game disc image.";
++    reason = L(@"This is not a supported, intact Xbox 360 game disc image.");
    else if (result == disc::Result::kNoSpace)
-@@ -111,9 +113,19 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
+-    reason = @"There is not enough free disk space to copy the game files (about 6 GB).";
++    reason = L(@"There is not enough free disk space to copy the game files (about 6 GB).");
+   Error(reason, headless);
+   return false;
+ }
+@@ -111,9 +144,19 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
  static NSString* Text(const std::string& text) {
    return [NSString stringWithUTF8String:text.c_str()] ?: @"";
  }
@@ -119,12 +185,12 @@ index 611b1dc..5d3f094 100644
    return fs::is_regular_file(game / disc::kReadyMarker, ec) &&
        !fs::exists(game / disc::kCopyingMarker, ec) && fs::is_regular_file(game / "default.xex", ec);
  }
-@@ -130,17 +142,27 @@ static fs::path BesideApp(NSBundle* bundle) {
+@@ -130,17 +173,27 @@ static fs::path BesideApp(NSBundle* bundle) {
  }
  static fs::path ChooseImage() {
    NSOpenPanel* panel = [NSOpenPanel openPanel];
 -  panel.title = @"Choose your Ridge Racer 6 USA disc image";
-+  panel.title = @"Choose your Ridge Racer 6 Europe disc image";
++  panel.title = L(@"Choose your Ridge Racer 6 Europe disc image");
    panel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"iso"]];
    panel.canChooseDirectories = NO;
    panel.allowsMultipleSelection = NO;
@@ -149,7 +215,7 @@ index 611b1dc..5d3f094 100644
        "--user_data_root=" + (data / "userdata").string(), "--gpu_plugin=xenos",
        "--hid_mappings_file=" + (contents / "Resources/gamecontrollerdb.txt").string(),
        "--rr6_dlc_folder=" + (data / "DLC").string(),
-@@ -184,6 +206,14 @@ static const Binding kBindings[] = {
+@@ -184,6 +237,14 @@ static const Binding kBindings[] = {
      {"D-pad right", "D-pad →", "D-pad →", "keybind_dpad_right", "Shift+Right"},
  };
  static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[0]);
@@ -164,7 +230,7 @@ index 611b1dc..5d3f094 100644
 
  @interface Launcher : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTableViewDataSource,
                                  NSTableViewDelegate> {
-@@ -193,6 +223,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -193,6 +254,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    std::string _document;
    bool _preparing;
    bool _controllerSDL;
@@ -172,7 +238,7 @@ index 611b1dc..5d3f094 100644
    SDL_Gamepad* _preview;
  }
  @property(nonatomic, strong) NSWindow* window;
-@@ -213,7 +244,10 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -213,7 +275,10 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
  @property(nonatomic, strong) NSPopUpButton* buttonNames;
  @property(nonatomic, strong) NSButton* setKeyButton;
  @property(nonatomic, strong) NSButton* clearKeyButton;
@@ -184,7 +250,23 @@ index 611b1dc..5d3f094 100644
  - (instancetype)initWithData:(fs::path)data image:(fs::path)iso extra:(std::vector<std::string>)extra;
  - (void)show;
  - (void)play:(id)sender;
-@@ -281,6 +315,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -248,7 +313,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   for (NSUInteger i = 0; i < tags.count; ++i) [popup itemAtIndex:i].tag = tags[i].integerValue;
+   NSMenuItem* item = [popup.menu itemWithTag:selected];
+   if (!item) {
+-    [popup addItemWithTitle:@"Custom (keep current setting)"];
++    [popup addItemWithTitle:L(@"Custom (keep current setting)")];
+     popup.lastItem.tag = -999;
+     item = popup.lastItem;
+   }
+@@ -275,21 +340,22 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   NSError* error = nil;
+   NSString* text = [NSString stringWithContentsOfFile:Text((_data / "rr6_recomp.toml").string())
+       encoding:NSUTF8StringEncoding error:&error];
+-  if (!text) { Error([@"Settings could not be read: " stringByAppendingString:error.localizedDescription], false); return NO; }
++  if (!text) { Error([L(@"Settings could not be read: ") stringByAppendingString:error.localizedDescription], false); return NO; }
+   _document = text.UTF8String;
+   _changes.clear();
    return YES;
  }
  - (void)buildPages {
@@ -192,39 +274,89 @@ index 611b1dc..5d3f094 100644
    for (NSTabViewItem* item in [self.tabs.tabViewItems copy]) [self.tabs removeTabViewItem:item];
    self.controls = [NSMutableDictionary new];
    NSView* display = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 740, 450)];
-@@ -318,8 +353,9 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
-   [self popup:@"Texture filtering" key:@"anisotropic_override" items:@[@"4× (standard)", @"8×", @"16×"]
+   NSTabViewItem* item = [[NSTabViewItem alloc] initWithIdentifier:@"display"];
+   item.label = @"Display"; item.view = display; [self.tabs addTabViewItem:item];
+-  [self popup:@"Language" key:@"user_language"
+-      items:@[@"English", @"日本語 (Japanese)", @"Deutsch", @"Français", @"Español", @"Italiano"]
++  [self popup:L(@"Game language") key:@"user_language"
++      items:@[@"English", @"日本語", @"Deutsch", @"Français", @"Español", @"Italiano"]
+       tags:@[@1,@2,@3,@4,@5,@6] selected:[self get:"user_language" fallback:"1"].integerValue view:display y:406];
+-  [self popup:@"Screen" key:@"fullscreen" items:@[@"Full screen", @"Window"] tags:@[@1,@0]
++  [self popup:L(@"Screen") key:@"fullscreen" items:@[L(@"Full screen"), L(@"Window")] tags:@[@1,@0]
+       selected:[[self get:"fullscreen" fallback:"true"] isEqualToString:@"true"] view:display y:366];
+   // Match the SDK's alias precedence, which tests non-default *values*.
+   NSInteger shared = [self get:"resolution_scale" fallback:"1"].integerValue;
+@@ -297,53 +363,65 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   NSInteger y = [self get:"draw_resolution_scale_y" fallback:"1"].integerValue;
+   if (x == 1) x = shared;
+   if (y == 1) y = shared;
+-  [self popup:@"Render resolution" key:@"render_scale"
+-      items:@[@"1× — 720p (recommended)", @"2× — 1440p (experimental)", @"3× — 2160p / 4K (experimental)"]
++  [self popup:L(@"Render resolution") key:@"render_scale"
++      items:@[L(@"1× — 720p (recommended)"), L(@"2× — 1440p (experimental)"), L(@"3× — 2160p / 4K (experimental)")]
+       tags:@[@1,@2,@3] selected:x == y ? x : -999 view:display y:326];
+-  [self popup:@"Retina output" key:@"window_high_pixel_density"
+-      items:@[@"Logical resolution (lower GPU cost)", @"High density (sharper output)"] tags:@[@0,@1]
++  [self popup:L(@"Retina output") key:@"window_high_pixel_density"
++      items:@[L(@"Logical resolution (lower GPU cost)"), L(@"High density (sharper output)")] tags:@[@0,@1]
+       selected:[[self get:"window_high_pixel_density" fallback:"false"] isEqualToString:@"true"] view:display y:286];
+   BOOL immediate = [[self get:"vulkan_allow_present_mode_immediate" fallback:"true"] isEqualToString:@"true"];
+   BOOL mailbox = [[self get:"vulkan_allow_present_mode_mailbox" fallback:"true"] isEqualToString:@"true"];
+   BOOL relaxed = [[self get:"vulkan_allow_present_mode_fifo_relaxed" fallback:"true"] isEqualToString:@"true"];
+-  [self popup:@"Display VSync" key:@"display_vsync"
+-      items:@[@"Off — prefer lowest latency", @"On — sync presentation to the display"] tags:@[@0,@1]
++  [self popup:L(@"Display VSync") key:@"display_vsync"
++      items:@[L(@"Off — prefer lowest latency"), L(@"On — sync presentation to the display")] tags:@[@0,@1]
+       selected:(!immediate && !mailbox && !relaxed) ? 1 : (immediate && mailbox && relaxed) ? 0 : -999
+       view:display y:246];
+   NSString* smooth = [self get:"swap_post_effect" fallback:"none"];
+   NSArray* effects = @[@"none", @"fxaa", @"fxaa_extreme"];
+   NSUInteger effect = [effects indexOfObject:smooth];
+-  [self popup:@"Edge smoothing" key:@"swap_post_effect" items:@[@"Off", @"FXAA", @"FXAA Extreme"]
++  [self popup:L(@"Edge smoothing") key:@"swap_post_effect" items:@[L(@"Off"), @"FXAA", @"FXAA Extreme"]
+       tags:@[@0,@1,@2] selected:effect == NSNotFound ? -999 : (NSInteger)effect view:display y:206];
+-  [self popup:@"Texture filtering" key:@"anisotropic_override" items:@[@"4× (standard)", @"8×", @"16×"]
++  [self popup:L(@"Texture filtering") key:@"anisotropic_override" items:@[L(@"4× (standard)"), @"8×", @"16×"]
        tags:@[@3,@4,@5] selected:[self get:"anisotropic_override" fallback:"3"].integerValue view:display y:166];
-   [self check:@"Compile shaders asynchronously" key:@"async_shader_compilation" fallback:"true" view:display y:124];
-+  [self check:@"Show Metal performance HUD" key:@"rr6_metal_hud" fallback:"false" view:display y:96];
-   NSTextField* note = [self label:@"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch."
+-  [self check:@"Compile shaders asynchronously" key:@"async_shader_compilation" fallback:"true" view:display y:124];
+-  NSTextField* note = [self label:@"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch."
 -      view:display frame:NSMakeRect(20, 15, 680, 92)];
-+      view:display frame:NSMakeRect(20, 15, 680, 72)];
++  [self check:L(@"Compile shaders asynchronously") key:@"async_shader_compilation" fallback:"true" view:display y:124];
++  [self check:L(@"Show Metal performance HUD") key:@"rr6_metal_hud" fallback:"false" view:display y:96];
++  NSTextField* note = [self label:L(@"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch.")
++      view:display frame:NSMakeRect(20, 7, 680, 80)];
    note.font = [NSFont systemFontOfSize:12]; note.textColor = NSColor.secondaryLabelColor;
 
    NSView* controls = [[NSView alloc] initWithFrame:display.frame];
-@@ -332,13 +368,24 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
-   self.rumbleButton = [self button:@"Test Vibration" action:@selector(rumble:) view:controls frame:NSMakeRect(530, 359, 170, 30)];
+   item = [[NSTabViewItem alloc] initWithIdentifier:@"controls"];
+   item.label = @"Controls"; item.view = controls; [self.tabs addTabViewItem:item];
+-  self.controllerStatus = [self label:@"Checking connected controllers…" view:controls frame:NSMakeRect(20, 399, 680, 38)];
++  self.controllerStatus = [self label:L(@"Checking connected controllers…") view:controls frame:NSMakeRect(20, 399, 680, 38)];
+   self.controllerList = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(20, 360, 490, 28) pullsDown:NO];
+   self.controllerList.target = self; self.controllerList.action = @selector(controllerSelected:);
+   [controls addSubview:self.controllerList];
+-  self.rumbleButton = [self button:@"Test Vibration" action:@selector(rumble:) view:controls frame:NSMakeRect(530, 359, 170, 30)];
++  self.rumbleButton = [self button:L(@"Test Vibration") action:@selector(rumble:) view:controls frame:NSMakeRect(530, 359, 170, 30)];
    self.controllerInput = [self label:@"" view:controls frame:NSMakeRect(20, 316, 680, 40)];
    self.controllerInput.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
 -  [self check:@"Use keyboard alongside controllers" key:@"mnk_mode" fallback:"true" view:controls y:286];
-+  [self check:@"Keyboard controls" key:@"mnk_mode" fallback:"true" view:controls y:286];
++  [self check:L(@"Keyboard controls") key:@"mnk_mode" fallback:"true" view:controls y:286];
 +  NSString* profile = [self get:"sdl_pad_profile" fallback:"xbox"];
 +  self.profile = [profile isEqualToString:@"playstation"] ? 1 : [profile isEqualToString:@"nintendo"] ? 2 : 0;
 +  _padMapping = pad::ParseMapping([self get:"sdl_pad_mapping" fallback:"A,B,X,Y,LB,RB,Start,Back,LS,RS,Up,Down,Left,Right"].UTF8String);
    self.buttonNames = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(484, 284, 216, 28) pullsDown:NO];
 -  [self.buttonNames addItemsWithTitles:@[@"Xbox button names", @"PlayStation button names"]];
 -  [self.buttonNames selectItemAtIndex:self.psNames ? 1 : 0];
-+  [self.buttonNames addItemsWithTitles:@[@"Xbox profile", @"PlayStation profile", @"Nintendo profile"]];
++  [self.buttonNames addItemsWithTitles:@[L(@"Xbox profile"), L(@"PlayStation profile"), L(@"Nintendo profile")]];
 +  [self.buttonNames selectItemAtIndex:self.profile];
    self.buttonNames.target = self; self.buttonNames.action = @selector(namesChanged:);
    [controls addSubview:self.buttonNames];
 -  NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 88, 680, 186)];
-+  [self label:@"Dead zone" view:controls frame:NSMakeRect(20, 253, 100, 24)];
++  [self label:L(@"Dead zone") view:controls frame:NSMakeRect(20, 253, 100, 24)];
 +  NSPopUpButton* deadzone = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(125, 249, 160, 28) pullsDown:NO];
 +  [self configurePercent:deadzone key:@"sdl_pad_deadzone" from:0 to:30 step:5 fallback:"0" suffix:@"%"];
 +  [controls addSubview:deadzone];
-+  [self label:@"Sensitivity" view:controls frame:NSMakeRect(321, 253, 150, 24)];
++  [self label:L(@"Sensitivity") view:controls frame:NSMakeRect(321, 253, 150, 24)];
 +  NSPopUpButton* sensitivity = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(484, 249, 216, 28) pullsDown:NO];
 +  [self configurePercent:sensitivity key:@"sdl_pad_sensitivity" from:50 to:200 step:10 fallback:"100" suffix:@"%"];
 +  [controls addSubview:sensitivity];
@@ -232,48 +364,62 @@ index 611b1dc..5d3f094 100644
    scroll.hasVerticalScroller = YES; scroll.borderType = NSBezelBorder;
    self.bindings = [[NSTableView alloc] initWithFrame:scroll.bounds];
    self.bindings.rowHeight = 25;
-@@ -355,8 +402,10 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   self.bindings.usesAlternatingRowBackgroundColors = YES;
+-  for (NSArray* column in @[@[@"action", @"Action", @240], @[@"controller", @"Controller", @190], @[@"keys", @"Keyboard", @220]]) {
++  for (NSArray* column in @[@[@"action", L(@"Action"), @240], @[@"controller", L(@"Controller"), @190], @[@"keys", L(@"Keyboard"), @220]]) {
+     NSTableColumn* col = [[NSTableColumn alloc] initWithIdentifier:column[0]];
+     col.title = column[1]; col.width = [column[2] doubleValue];
+     col.editable = [col.identifier isEqualToString:@"keys"];
+@@ -353,70 +431,135 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   for (const auto& binding : kBindings) [self.keys addObject:[self get:binding.key fallback:binding.fallback]];
+   self.bindings.dataSource = self; self.bindings.delegate = self;
    scroll.documentView = self.bindings; [controls addSubview:scroll];
-   self.setKeyButton = [self button:@"Set Key…" action:@selector(setKey:) view:controls frame:NSMakeRect(20, 50, 110, 30)];
-   self.clearKeyButton = [self button:@"Clear" action:@selector(clearKey:) view:controls frame:NSMakeRect(135, 50, 80, 30)];
-+  self.setPadButton = [self button:@"Set Button…" action:@selector(setPad:) view:controls frame:NSMakeRect(220, 50, 125, 30)];
-+  [self button:@"Reset Profile" action:@selector(resetPad:) view:controls frame:NSMakeRect(350, 50, 145, 30)];
-   [self button:@"Reset Keyboard" action:@selector(resetKeys:) view:controls frame:NSMakeRect(530, 50, 170, 30)];
+-  self.setKeyButton = [self button:@"Set Key…" action:@selector(setKey:) view:controls frame:NSMakeRect(20, 50, 110, 30)];
+-  self.clearKeyButton = [self button:@"Clear" action:@selector(clearKey:) view:controls frame:NSMakeRect(135, 50, 80, 30)];
+-  [self button:@"Reset Keyboard" action:@selector(resetKeys:) view:controls frame:NSMakeRect(530, 50, 170, 30)];
 -  note = [self label:@"Pair Xbox / DualShock 4 in macOS Bluetooth settings, or connect USB. The game uses Xbox prompts. Button names here are a reference. Edit comma-separated keys for alternatives; Shift, Ctrl and Alt modifiers work."
-+  note = [self label:@"Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts."
++  self.setKeyButton = [self button:L(@"Set Key…") action:@selector(setKey:) view:controls frame:NSMakeRect(20, 50, 110, 30)];
++  self.clearKeyButton = [self button:L(@"Clear") action:@selector(clearKey:) view:controls frame:NSMakeRect(135, 50, 80, 30)];
++  self.setPadButton = [self button:L(@"Set Button…") action:@selector(setPad:) view:controls frame:NSMakeRect(220, 50, 125, 30)];
++  [self button:L(@"Reset Profile") action:@selector(resetPad:) view:controls frame:NSMakeRect(350, 50, 145, 30)];
++  [self button:L(@"Reset Keyboard") action:@selector(resetKeys:) view:controls frame:NSMakeRect(530, 50, 170, 30)];
++  note = [self label:L(@"Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts.")
        view:controls frame:NSMakeRect(20, 3, 680, 43)];
    note.font = [NSFont systemFontOfSize:12]; note.textColor = NSColor.secondaryLabelColor;
    [self updateKeyboard];
-@@ -364,44 +413,107 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+
    NSView* files = [[NSView alloc] initWithFrame:display.frame];
    item = [[NSTabViewItem alloc] initWithIdentifier:@"files"];
-   item.label = @"Game Files"; item.view = files; [self.tabs addTabViewItem:item];
+-  item.label = @"Game Files"; item.view = files; [self.tabs addTabViewItem:item];
 -  [self label:@"Your Ridge Racer 6 USA disc" view:files frame:NSMakeRect(20, 397, 680, 28)].font = [NSFont boldSystemFontOfSize:15];
 -  [self label:@"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files."
 -      view:files frame:NSMakeRect(20, 335, 680, 56)];
 -  [self button:@"Choose / Import ISO…" action:@selector(importImage:) view:files frame:NSMakeRect(20, 290, 200, 34)];
-+  [self label:@"Your Ridge Racer 6 Europe disc" view:files frame:NSMakeRect(20, 397, 680, 28)].font = [NSFont boldSystemFontOfSize:15];
++  item.label = L(@"Game Files"); item.view = files; [self.tabs addTabViewItem:item];
++  [self label:L(@"Your Ridge Racer 6 Europe disc") view:files frame:NSMakeRect(20, 397, 680, 28)].font = [NSFont boldSystemFontOfSize:15];
 +  if (BundledGame().empty()) {
-+    [self label:@"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files."
++    [self label:L(@"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files.")
 +        view:files frame:NSMakeRect(20, 335, 680, 56)];
-+    [self button:@"Choose / Import ISO…" action:@selector(importImage:) view:files frame:NSMakeRect(20, 290, 200, 34)];
++    [self button:L(@"Choose / Import ISO…") action:@selector(importImage:) view:files frame:NSMakeRect(20, 290, 200, 34)];
 +  } else {
-+    [self label:@"Game files are included in this local app. Play starts directly from its bundle."
++    [self label:L(@"Game files are included in this local app. Play starts directly from its bundle.")
 +        view:files frame:NSMakeRect(20, 335, 680, 56)];
-+    [self button:@"Open Bundled Game Files" action:@selector(openGame:) view:files frame:NSMakeRect(20, 290, 250, 34)];
++    [self button:L(@"Open Bundled Game Files") action:@selector(openGame:) view:files frame:NSMakeRect(20, 290, 250, 34)];
 +  }
    [self label:@"DLC" view:files frame:NSMakeRect(20, 244, 680, 28)].font = [NSFont boldSystemFontOfSize:15];
-   [self label:@"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts."
+-  [self label:@"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts."
++  [self label:L(@"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts.")
        view:files frame:NSMakeRect(20, 192, 680, 48)];
-   [self button:@"Open DLC Folder" action:@selector(openDLC:) view:files frame:NSMakeRect(20, 150, 180, 34)];
+-  [self button:@"Open DLC Folder" action:@selector(openDLC:) view:files frame:NSMakeRect(20, 150, 180, 34)];
 -  [self label:@"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them."
-+  [self label:BundledGame().empty() ? @"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them." : @"Settings, saves and logs are kept outside the app."
++  [self button:L(@"Open DLC Folder") action:@selector(openDLC:) view:files frame:NSMakeRect(20, 150, 180, 34)];
++  [self label:BundledGame().empty() ? L(@"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them.") : L(@"Settings, saves and logs are kept outside the app.")
        view:files frame:NSMakeRect(20, 90, 680, 48)];
 -  [self button:@"Open Data Folder" action:@selector(openData:) view:files frame:NSMakeRect(20, 48, 180, 34)];
 -  [self button:@"Open Logs" action:@selector(openLogs:) view:files frame:NSMakeRect(210, 48, 130, 34)];
-+  [self button:@"Open Game Files" action:@selector(openGame:) view:files frame:NSMakeRect(20, 48, 185, 34)];
-+  [self button:@"Open Data Folder" action:@selector(openData:) view:files frame:NSMakeRect(215, 48, 185, 34)];
-+  [self button:@"Open Logs" action:@selector(openLogs:) view:files frame:NSMakeRect(410, 48, 130, 34)];
++  [self button:L(@"Open Game Files") action:@selector(openGame:) view:files frame:NSMakeRect(20, 48, 185, 34)];
++  [self button:L(@"Open Data Folder") action:@selector(openData:) view:files frame:NSMakeRect(215, 48, 185, 34)];
++  [self button:L(@"Open Logs") action:@selector(openLogs:) view:files frame:NSMakeRect(410, 48, 130, 34)];
    note = [self label:Text(_data.string()) view:files frame:NSMakeRect(20, 8, 680, 34)];
    note.font = [NSFont systemFontOfSize:11]; note.textColor = NSColor.secondaryLabelColor;
 +  [self selectPage:previous >= 0 && previous < 3 ? previous : 0];
@@ -292,17 +438,17 @@ index 611b1dc..5d3f094 100644
 +  [popup selectItemWithTag:current];
 +  popup.identifier = key; popup.target = self; popup.action = @selector(changed:);
 +  self.controls[key] = popup;
- }
++}
 +- (void)selectPage:(NSInteger)page {
 +  if (page < 0 || page >= self.tabs.numberOfTabViewItems) return;
 +  [self.tabs selectTabViewItemAtIndex:page];
-+  self.heading.stringValue = @[@"Graphics", @"Input", @"Game Files"][page];
++  self.heading.stringValue = @[L(@"Graphics"), L(@"Input"), L(@"Game Files")][page];
 +  for (NSButton* button in self.navigation) {
 +    BOOL selected = button.tag == page;
 +    button.layer.backgroundColor = (selected ? Theme(0.13,0.25,0.39) : NSColor.clearColor).CGColor;
 +    button.contentTintColor = selected ? Theme(0.37,0.77,1.0) : NSColor.secondaryLabelColor;
 +  }
-+}
+ }
 +- (void)navigate:(NSButton*)sender { [self selectPage:sender.tag]; }
 +- (void)quit:(id)sender { (void)sender; [NSApp terminate:nil]; }
  - (void)show {
@@ -334,7 +480,7 @@ index 611b1dc..5d3f094 100644
 +  title = [self label:@"6" view:sidebar frame:NSMakeRect(22, 466, 164, 48)];
 +  title.textColor = Theme(0.37,0.77,1.0); title.font = [NSFont monospacedDigitSystemFontOfSize:36 weight:NSFontWeightRegular];
 +  NSMutableArray<NSButton*>* buttons = [NSMutableArray new];
-+  NSArray* labels = @[@"Graphics", @"Input", @"Game Files"];
++  NSArray* labels = @[L(@"Graphics"), L(@"Input"), L(@"Game Files")];
 +  NSArray* symbols = @[@"display", @"gamecontroller", @"folder"];
 +  for (NSInteger i = 0; i < 3; ++i) {
 +    NSButton* button = [self button:labels[i] action:@selector(navigate:) view:sidebar frame:NSMakeRect(18, 409 - 48*i, 172, 40)];
@@ -346,9 +492,9 @@ index 611b1dc..5d3f094 100644
 +  self.navigation = buttons;
 +  NSString* gameVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"RR6GameVersion"] ?: @"Xbox 360";
 +  NSString* appVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0.0";
-+  NSTextField* version = [self label:[NSString stringWithFormat:@"Game version %@\nApp version %@", gameVersion,appVersion] view:sidebar frame:NSMakeRect(22, 18, 176, 44)];
++  NSTextField* version = [self label:[NSString stringWithFormat:L(@"Game version %@\nApp version %@"), gameVersion,appVersion] view:sidebar frame:NSMakeRect(22, 18, 176, 44)];
 +  version.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium]; version.textColor = NSColor.secondaryLabelColor;
-+  self.heading = [self label:@"Graphics" view:view frame:NSMakeRect(234, 572, 698, 36)];
++  self.heading = [self label:L(@"Graphics") view:view frame:NSMakeRect(234, 572, 698, 36)];
 +  self.heading.font = [NSFont boldSystemFontOfSize:26];
 +  self.gameStatus = [self label:@"" view:view frame:NSMakeRect(234, 542, 698, 28)];
 +  self.gameStatus.font = [NSFont systemFontOfSize:12]; self.gameStatus.textColor = NSColor.secondaryLabelColor;
@@ -363,9 +509,9 @@ index 611b1dc..5d3f094 100644
 +  self.status.font = [NSFont systemFontOfSize:11]; self.status.textColor = NSColor.secondaryLabelColor;
 +  NSView* line = [[NSView alloc] initWithFrame:NSMakeRect(234, 66, 698, 1)];
 +  line.wantsLayer=YES; line.layer.backgroundColor=Theme(0.2,0.24,0.30).CGColor; [view addSubview:line];
-+  [self button:@"Quit" action:@selector(quit:) view:view frame:NSMakeRect(594, 22, 94, 34)];
-+  self.saveButton = [self button:@"Save" action:@selector(save:) view:view frame:NSMakeRect(692, 22, 100, 34)];
-+  self.playButton = [self button:@"Play" action:@selector(play:) view:view frame:NSMakeRect(800, 22, 132, 34)];
++  [self button:L(@"Quit") action:@selector(quit:) view:view frame:NSMakeRect(594, 22, 94, 34)];
++  self.saveButton = [self button:L(@"Save") action:@selector(save:) view:view frame:NSMakeRect(692, 22, 100, 34)];
++  self.playButton = [self button:L(@"Play") action:@selector(play:) view:view frame:NSMakeRect(800, 22, 132, 34)];
    self.playButton.keyEquivalent = @"\r";
 -  [self updateReady];
 -  [self updateControllers:nil];
@@ -373,25 +519,71 @@ index 611b1dc..5d3f094 100644
    self.controllerTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 target:self selector:@selector(updateControllers:) userInfo:nil repeats:YES];
    [NSRunLoop.mainRunLoop addTimer:self.controllerTimer forMode:NSRunLoopCommonModes];
    [self.window center]; [self.window makeKeyAndOrderFront:nil];
-@@ -409,7 +521,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   [NSApp activateIgnoringOtherApps:YES];
  }
  - (void)updateReady {
-   self.gameStatus.stringValue = Ready(_data) ? @"Game files ready. Choose your settings, then Play."
+-  self.gameStatus.stringValue = Ready(_data) ? @"Game files ready. Choose your settings, then Play."
 -      : @"Game files need preparing. Play will ask for your USA disc image.";
-+      : @"Game files need preparing. Play will ask for your Europe disc image.";
++  self.gameStatus.stringValue = Ready(_data) ? L(@"Game files ready. Choose your settings, then Play.")
++      : L(@"Game files need preparing. Play will ask for your Europe disc image.");
  }
  - (void)updateControllers:(id)sender {
    (void)sender;
-@@ -456,7 +568,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   if (_preparing || self.gameTask.running) return;
+   if (!_controllerSDL) {
+     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+-      self.controllerStatus.stringValue = @"Controller detection is unavailable. The game will try again when you Play.";
++      self.controllerStatus.stringValue = L(@"Controller detection is unavailable. The game will try again when you Play.");
+       return;
+     }
+     _controllerSDL = true;
+@@ -431,7 +574,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   NSMutableArray<NSNumber*>* tags = [NSMutableArray new];
+   for (int i = 0; i < count; ++i) {
+     const char* name = SDL_GetGamepadNameForID(ids[i]);
+-    [names addObject:Text(name ? name : "Controller")]; [tags addObject:@(ids[i])];
++    [names addObject:name ? Text(name) : L(@"Controller")]; [tags addObject:@(ids[i])];
+   }
+   NSArray* oldTags = [self.controllerList.itemArray valueForKey:@"tag"];
+   if (![names isEqualToArray:self.controllerList.itemTitles] || ![tags isEqualToArray:oldTags]) {
+@@ -443,8 +586,8 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   }
+   SDL_free(ids);
+   self.controllerList.enabled = count > 0;
+-  self.controllerStatus.stringValue = count ? @"Controller test — select a device, then move the sticks, triggers and buttons."
+-      : @"No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below.";
++  self.controllerStatus.stringValue = count ? L(@"Controller test — select a device, then move the sticks, triggers and buttons.")
++      : L(@"No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below.");
+   SDL_JoystickID selected = (SDL_JoystickID)self.controllerList.selectedItem.tag;
+   if (_preview && (!SDL_GamepadConnected(_preview) || SDL_GetGamepadID(_preview) != selected)) {
+     SDL_CloseGamepad(_preview); _preview = nullptr;
+@@ -456,12 +599,12 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    for (int button = 0; button < SDL_GAMEPAD_BUTTON_COUNT; ++button) {
      if (!SDL_GetGamepadButton(_preview, (SDL_GamepadButton)button)) continue;
      NSString* label = nil;
 -    if (button < 4) label = self.psNames ? @[@"Cross",@"Circle",@"Square",@"Triangle"][button] : @[@"A",@"B",@"X",@"Y"][button];
-+    if (button < 4) label = self.profile == 1 ? @[@"Cross",@"Circle",@"Square",@"Triangle"][button] : self.profile == 2 ? @[@"B",@"A",@"Y",@"X"][button] : @[@"A",@"B",@"X",@"Y"][button];
++    if (button < 4) label = self.profile == 1 ? @[L(@"Cross"),L(@"Circle"),L(@"Square"),L(@"Triangle")][button] : self.profile == 2 ? @[@"B",@"A",@"Y",@"X"][button] : @[@"A",@"B",@"X",@"Y"][button];
      else label = Text(SDL_GetGamepadStringForButton((SDL_GamepadButton)button));
      [pressed addObject:label];
    }
-@@ -483,7 +595,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   self.controllerInput.stringValue = [NSString stringWithFormat:
+-      @"Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@",
++      L(@"Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@"),
+       SDL_GetGamepadAxis(_preview, SDL_GAMEPAD_AXIS_LEFTX) / 32768.0,
+       SDL_GetGamepadAxis(_preview, SDL_GAMEPAD_AXIS_LEFTY) / 32768.0,
+       SDL_GetGamepadAxis(_preview, SDL_GAMEPAD_AXIS_RIGHTX) / 32768.0,
+@@ -474,8 +617,8 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+ - (void)rumble:(id)sender {
+   (void)sender;
+   if (_preview) self.status.stringValue = SDL_RumbleGamepad(_preview, 22000, 22000, 300)
+-      ? @"Vibration test sent to the selected controller."
+-      : @"This controller could not vibrate. Try USB or another connection.";
++      ? L(@"Vibration test sent to the selected controller.")
++      : L(@"This controller could not vibrate. Try USB or another connection.");
+ }
+ - (void)stopControllers {
+   if (_preview) { SDL_CloseGamepad(_preview); _preview = nullptr; }
+@@ -483,7 +626,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
  }
  - (void)updateKeyboard {
    BOOL enabled = ((NSButton*)self.controls[@"mnk_mode"]).state == NSControlStateValueOn;
@@ -400,7 +592,40 @@ index 611b1dc..5d3f094 100644
  }
  - (void)changed:(NSControl*)sender {
    NSString* key = sender.identifier;
-@@ -530,6 +642,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -496,7 +639,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+       else if ([key isEqualToString:@"display_vsync"])
+         for (const auto* flag : {"vulkan_allow_present_mode_immediate", "vulkan_allow_present_mode_mailbox", "vulkan_allow_present_mode_fifo_relaxed"}) _changes.erase(flag);
+       else _changes.erase(key.UTF8String);
+-      self.status.stringValue = _changes.empty() ? @"Original settings retained." : @"Unsaved changes. Save Settings or Play to apply them.";
++      self.status.stringValue = _changes.empty() ? L(@"Original settings retained.") : L(@"Unsaved changes. Save Settings or Play to apply them.");
+       return;
+     }
+     if ([key isEqualToString:@"render_scale"]) launcher::RenderScale(_changes, (int)value);
+@@ -508,11 +651,11 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+     else _changes[key.UTF8String] = std::to_string(value);
+   } else _changes[key.UTF8String] = ((NSButton*)sender).state == NSControlStateValueOn ? "true" : "false";
+   [self updateKeyboard];
+-  self.status.stringValue = @"Unsaved changes. Save Settings or Play to apply them.";
++  self.status.stringValue = L(@"Unsaved changes. Save Settings or Play to apply them.");
+ }
+ - (BOOL)saveSettings {
+   [self.window makeFirstResponder:nil];  // Commit an edited keyboard table cell.
+-  if (_changes.empty()) { self.status.stringValue = @"Settings are already saved."; return YES; }
++  if (_changes.empty()) { self.status.stringValue = L(@"Settings are already saved."); return YES; }
+   // Re-read before applying just the edited keys, preserving concurrent edits
+   // from F4 or a text editor instead of rewriting the launch-time snapshot.
+   NSError* error = nil;
+@@ -522,14 +665,15 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   std::string updated = launcher::UpdateSettings(current.UTF8String, _changes);
+   NSData* bytes = [NSData dataWithBytes:updated.data() length:updated.size()];
+   if (![bytes writeToFile:path options:NSDataWritingAtomic error:&error]) {
+-    Error([@"Settings could not be saved: " stringByAppendingString:error.localizedDescription], false); return NO;
++    Error([L(@"Settings could not be saved: ") stringByAppendingString:error.localizedDescription], false); return NO;
+   }
+   _document = std::move(updated); _changes.clear();
+-  self.status.stringValue = @"Settings saved. They apply when you press Play.";
++  self.status.stringValue = L(@"Settings saved. They apply when you press Play.");
+   return YES;
  }
  - (void)save:(id)sender { (void)sender; [self saveSettings]; }
  - (BOOL)prepareGame:(BOOL)choose {
@@ -408,7 +633,7 @@ index 611b1dc..5d3f094 100644
    fs::path iso = choose ? ChooseImage() : _iso;
    if (!choose && iso.empty() && Ready(_data)) return YES;
    if (!choose && iso.empty()) iso = BesideApp(NSBundle.mainBundle);
-@@ -558,6 +671,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -558,6 +702,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    task.arguments = arguments;
    NSMutableDictionary* environment = [NSProcessInfo.processInfo.environment mutableCopy];
    environment[@"RR6_MACOS_RELEASE_USER_ROOT"] = Text(_data.string());
@@ -416,37 +641,60 @@ index 611b1dc..5d3f094 100644
    task.environment = environment;
    task.currentDirectoryURL = [NSURL fileURLWithPath:Text(_data.string()) isDirectory:YES];
    __weak Launcher* weakSelf = self;
-@@ -588,7 +702,11 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -570,8 +715,8 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+       launcher.tabs.hidden = NO;
+       if ([launcher reloadSettings]) [launcher buildPages];
+       [launcher updateControllers:nil]; [launcher updateReady];
+-      launcher.status.stringValue = stopped.terminationStatus == 0 ? @"Game closed. Ready to play again."
+-          : @"Game stopped unexpectedly. Open Logs in Game Files for details.";
++      launcher.status.stringValue = stopped.terminationStatus == 0 ? L(@"Game closed. Ready to play again.")
++          : L(@"Game stopped unexpectedly. Open Logs in Game Files for details.");
+       [launcher.window makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES];
+     });
+   };
+@@ -581,14 +726,18 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   if (![task launchAndReturnError:&error]) { Error(error.localizedDescription, false); return; }
+   self.gameTask = task;
+   self.playButton.enabled = NO; self.saveButton.enabled = NO; self.tabs.hidden = YES;
+-  self.status.stringValue = @"Game running. Quit from the game to return to the launcher.";
++  self.status.stringValue = L(@"Game running. Quit from the game to return to the launcher.");
+   [self.window orderOut:nil];
+ }
+ - (NSInteger)numberOfRowsInTableView:(NSTableView*)table { (void)table; return kBindingCount; }
  - (id)tableView:(NSTableView*)table objectValueForTableColumn:(NSTableColumn*)column row:(NSInteger)row {
    (void)table;
-   if ([column.identifier isEqualToString:@"action"]) return Text(kBindings[row].action);
+-  if ([column.identifier isEqualToString:@"action"]) return Text(kBindings[row].action);
 -  if ([column.identifier isEqualToString:@"controller"]) return Text(self.psNames ? kBindings[row].ps : kBindings[row].xbox);
++  if ([column.identifier isEqualToString:@"action"]) return L(Text(kBindings[row].action));
 +  if ([column.identifier isEqualToString:@"controller"]) {
 +    NSInteger index = PadIndex(row);
 +    if (index >= 0) return [self buttonName:_padMapping[index]];
-+    return Text(self.profile == 1 ? kBindings[row].ps : kBindings[row].xbox);
++    return L(Text(self.profile == 1 ? kBindings[row].ps : kBindings[row].xbox));
 +  }
    return self.keys[row];
  }
  - (void)tableView:(NSTableView*)table setObjectValue:(id)value forTableColumn:(NSTableColumn*)column row:(NSInteger)row {
-@@ -598,8 +716,40 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -596,10 +745,42 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   if (![column.identifier isEqualToString:@"keys"]) return;
+   self.keys[row] = [value description];
    _changes[kBindings[row].key] = launcher::Quote(self.keys[row].UTF8String);
-   self.status.stringValue = @"Unsaved keyboard changes.";
- }
+-  self.status.stringValue = @"Unsaved keyboard changes.";
++  self.status.stringValue = L(@"Unsaved keyboard changes.");
++}
 +- (NSString*)buttonName:(size_t)index {
 +  if (self.profile == 2 && index < 4) return @[@"B", @"A", @"Y", @"X"][index];
 +  const auto& binding = kBindings[kPadRows[index]];
-+  return Text(self.profile == 1 ? binding.ps : binding.xbox);
++  return L(Text(self.profile == 1 ? binding.ps : binding.xbox));
 +}
 +- (void)storePad {
 +  _changes["sdl_pad_mapping"] = launcher::Quote(pad::EncodeMapping(_padMapping));
-+  [self.bindings reloadData]; self.status.stringValue = @"Unsaved controller changes.";
++  [self.bindings reloadData]; self.status.stringValue = L(@"Unsaved controller changes.");
 +}
 +- (void)resetPad:(id)sender {
 +  (void)sender; _padMapping = pad::identity;
 +  if (self.profile == 2) { std::swap(_padMapping[0],_padMapping[1]); std::swap(_padMapping[2],_padMapping[3]); }
 +  [self storePad];
-+}
+ }
  - (void)namesChanged:(NSPopUpButton*)sender {
 -  self.psNames = sender.indexOfSelectedItem == 1; [self.bindings reloadData];
 +  self.profile = sender.indexOfSelectedItem;
@@ -457,12 +705,12 @@ index 611b1dc..5d3f094 100644
 +  (void)sender;
 +  NSInteger row = self.bindings.selectedRow;
 +  NSInteger index = PadIndex(row);
-+  if (index < 0) { self.status.stringValue = @"Select a digital controller button in the table."; return; }
-+  NSAlert* alert = [NSAlert new]; alert.messageText = [@"Set button for " stringByAppendingString:Text(kBindings[row].action)];
++  if (index < 0) { self.status.stringValue = L(@"Select a digital controller button in the table."); return; }
++  NSAlert* alert = [NSAlert new]; alert.messageText = [NSString stringWithFormat:L(@"Set button for %@"), L(Text(kBindings[row].action))];
 +  NSPopUpButton* choices = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,240,30) pullsDown:NO];
 +  for (size_t i = 0; i < pad::names.size(); ++i) [choices addItemWithTitle:[self buttonName:i]];
 +  [choices selectItemAtIndex:_padMapping[index]]; alert.accessoryView = choices;
-+  [alert addButtonWithTitle:@"Apply"]; [alert addButtonWithTitle:@"Cancel"];
++  [alert addButtonWithTitle:L(@"Apply")]; [alert addButtonWithTitle:L(@"Cancel")];
 +  if ([alert runModal] != NSAlertFirstButtonReturn) return;
 +  const size_t physical = choices.indexOfSelectedItem;
 +  const auto other = std::find(_padMapping.begin(), _padMapping.end(), physical);
@@ -471,7 +719,23 @@ index 611b1dc..5d3f094 100644
  }
  - (void)clearKey:(id)sender {
    (void)sender;
-@@ -652,6 +802,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -618,11 +799,11 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+ - (void)setKey:(id)sender {
+   (void)sender;
+   NSInteger row = self.bindings.selectedRow;
+-  if (row < 0) { self.status.stringValue = @"Select a row first, then Set Key."; return; }
++  if (row < 0) { self.status.stringValue = L(@"Select a row first, then Set Key."); return; }
+   NSAlert* alert = [NSAlert new];
+-  alert.messageText = [@"Set key for " stringByAppendingString:Text(kBindings[row].action)];
+-  alert.informativeText = @"Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels.";
+-  [alert addButtonWithTitle:@"Cancel"];
++  alert.messageText = [NSString stringWithFormat:L(@"Set key for %@"), L(Text(kBindings[row].action))];
++  alert.informativeText = L(@"Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels.");
++  [alert addButtonWithTitle:L(@"Cancel")];
+   __block NSString* captured = nil;
+   id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent*(NSEvent* event) {
+     if (event.keyCode == 53) { [NSApp stopModalWithCode:NSModalResponseCancel]; return nil; }
+@@ -652,6 +833,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
      [self.bindings reloadData];
    }
  }
@@ -479,7 +743,36 @@ index 611b1dc..5d3f094 100644
  - (void)openDLC:(id)sender { (void)sender; [self openFolder:_data / "DLC"]; }
  - (void)openData:(id)sender { (void)sender; [self openFolder:_data]; }
  - (void)openLogs:(id)sender { (void)sender; [self openFolder:_data / "logs"]; }
-@@ -736,13 +887,14 @@ int main(int argc, char** argv) {
+@@ -668,15 +850,15 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   if (_preparing) return NSTerminateCancel;
+   if (self.gameTask.running) {
+     NSAlert* alert = [NSAlert new];
+-    alert.messageText = @"The game is still running";
+-    alert.informativeText = @"Quit from the game to finish saving and return to the launcher.";
+-    [alert addButtonWithTitle:@"Keep Playing"];
++    alert.messageText = L(@"The game is still running");
++    alert.informativeText = L(@"Quit from the game to finish saving and return to the launcher.");
++    [alert addButtonWithTitle:L(@"Keep Playing")];
+     [alert runModal]; return NSTerminateCancel;
+   }
+   [self.window makeFirstResponder:nil];
+   if (!_changes.empty()) {
+-    NSAlert* alert = [NSAlert new]; alert.messageText = @"Save your settings before closing?";
+-    [alert addButtonWithTitle:@"Save"]; [alert addButtonWithTitle:@"Discard"]; [alert addButtonWithTitle:@"Cancel"];
++    NSAlert* alert = [NSAlert new]; alert.messageText = L(@"Save your settings before closing?");
++    [alert addButtonWithTitle:L(@"Save")]; [alert addButtonWithTitle:L(@"Discard")]; [alert addButtonWithTitle:L(@"Cancel")];
+     NSModalResponse reply = [alert runModal];
+     if (reply == NSAlertThirdButtonReturn || (reply == NSAlertFirstButtonReturn && ![self saveSettings])) return NSTerminateCancel;
+   }
+@@ -723,6 +905,7 @@ int main(int argc, char** argv) {
+         NSURL* support = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+         data = fs::path(support.fileSystemRepresentation) / "Ridge Racer 6";
+       }
++      ApplySystemLanguage();
+       if (prepareOnly) {
+         if (!Prepare(iso, data / "game", true)) return 1;
+         printf("Game files ready: %s\n", (data / "game").c_str()); return 0;
+@@ -736,37 +919,29 @@ int main(int argc, char** argv) {
        if (!fs::exists(data / "rr6_recomp.toml"))
          fs::copy_file(contents / "Resources/rr6_recomp.toml", data / "rr6_recomp.toml");
        if (direct) {
@@ -495,11 +788,47 @@ index 611b1dc..5d3f094 100644
          std::vector<std::string> args{(contents / "MacOS/rr6_recomp").string()};
          const auto gameArgs = GameArguments(data, bundle, extra);
          args.insert(args.end(), gameArgs.begin(), gameArgs.end());
+         std::vector<char*> pointers;
+         for (auto& arg : args) pointers.push_back(arg.data());
+         pointers.push_back(nullptr); execv(pointers[0], pointers.data());
+-        Error(@"The bundled game executable could not start.", false); return 1;
++        Error(L(@"The bundled game executable could not start."), false); return 1;
+       }
+-      NSMenu* menu = [NSMenu new];
+-      NSMenuItem* appMenu = [NSMenuItem new]; [menu addItem:appMenu];
+-      appMenu.submenu = [NSMenu new];
+-      [appMenu.submenu addItemWithTitle:@"Quit Ridge Racer 6" action:@selector(terminate:) keyEquivalent:@"q"];
+-      NSMenuItem* editMenu = [NSMenuItem new]; editMenu.title = @"Edit"; [menu addItem:editMenu];
+-      editMenu.submenu = [[NSMenu alloc] initWithTitle:@"Edit"];
+-      for (NSArray* entry in @[@[@"Cut", @"cut:", @"x"], @[@"Copy", @"copy:", @"c"],
+-                              @[@"Paste", @"paste:", @"v"], @[@"Select All", @"selectAll:", @"a"]])
+-        [editMenu.submenu addItemWithTitle:entry[0] action:NSSelectorFromString(entry[1]) keyEquivalent:entry[2]];
+-      NSApp.mainMenu = menu;
++      BuildMenu();
+       __attribute__((objc_precise_lifetime)) Launcher* launcher = [[Launcher alloc] initWithData:data image:iso extra:extra];
+       NSApp.delegate = launcher;
+       [launcher show]; [NSApp run];
+       return 0;
+     } catch (const std::exception& e) {
+-      Error([@"Unable to access game files: " stringByAppendingString:Text(e.what())], NSApp == nil);
++      Error([L(@"Unable to access game files: ") stringByAppendingString:Text(e.what())], NSApp == nil);
+       return 1;
+     }
+   }
 diff --git a/macos/package.py b/macos/package.py
-index 24db9fc..a2b86fd 100644
+index 24db9fc..3cb1c55 100644
 --- a/macos/package.py
 +++ b/macos/package.py
-@@ -66,6 +66,18 @@ def package(build, sdk, arch, output):
+@@ -55,6 +55,8 @@ def package(build, sdk, arch, output):
+             if name.endswith(".dylib") or name == "rr6_recomp":
+                 code.append(destination)
+         shutil.copy2(ROOT / "config/rr6_recomp.macos.toml", resources / "rr6_recomp.toml")
++        for localized in (ROOT / "macos/localizations").glob("*.lproj"):
++            shutil.copytree(localized, resources / localized.name)
+         shutil.copy2(ROOT / "gamecontrollerdb.txt", resources / "gamecontrollerdb.txt")
+         (resources / "sounds").mkdir()
+         shutil.copy2(ROOT / "assets/achievement.wav", resources / "sounds/achievement.wav")
+@@ -66,6 +68,18 @@ def package(build, sdk, arch, output):
              platform = "mac-arm64" if arch == "arm64" else "mac-amd64"
              rexglue = Path(os.environ.get("RR6_ICON_REXGLUE", sdk / "out" / platform / "rexglue"))
              make_icon(Path(icon_xex), rexglue, resources / "RR6.icns", arch)
@@ -518,7 +847,7 @@ index 24db9fc..a2b86fd 100644
 
          # Respect the deployment target of the existing build, rather than
          # claiming support for an older macOS than its dependencies require.
-@@ -89,7 +101,8 @@ def package(build, sdk, arch, output):
+@@ -89,7 +103,8 @@ def package(build, sdk, arch, output):
          launcher = binary / "rr6-launcher"
          run("xcrun", "clang++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
              "-fobjc-arc", "-arch", arch, f"-mmacosx-version-min={minimum}", "-framework", "Cocoa",
@@ -528,8 +857,11 @@ index 24db9fc..a2b86fd 100644
              ROOT / "macos/launcher.mm", ROOT / "macos/settings.cpp",
              ROOT / "launcher/disc_image.cpp", "-L", binary, "-lrexruntime",
              "-Wl,-rpath,@executable_path", "-o", launcher)
-@@ -118,16 +131,18 @@ def package(build, sdk, arch, output):
+@@ -116,18 +131,21 @@ def package(build, sdk, arch, output):
+                 "CFBundleExecutable": "rr6-launcher",
+                 "CFBundleIdentifier": "org.rr6recomp.game",
                  "CFBundleName": "Ridge Racer 6",
++                "CFBundleDevelopmentRegion": "en",
                  "CFBundleDisplayName": "Ridge Racer 6",
                  "CFBundlePackageType": "APPL",
 -                "CFBundleVersion": "0.1",
@@ -551,16 +883,18 @@ index 24db9fc..a2b86fd 100644
          for base in [sdk, *sorted((sdk / "thirdparty").iterdir())]:
              if not base.is_dir():
                  continue
-@@ -139,7 +154,7 @@ def package(build, sdk, arch, output):
+@@ -139,8 +157,9 @@ def package(build, sdk, arch, output):
          (resources / "README.txt").write_text(
              f"Ridge Racer 6 — experimental macOS {arch} build\n"
              f"Minimum macOS for this particular build: {minimum}\n\n"
 -            "Put this app beside your Ridge Racer 6 USA ISO and double-click it.\n"
 +            "Put this app beside your Ridge Racer 6 Europe ISO and double-click it.\n"
              "The native launcher opens before the game. Choose options, then Play.\n"
++            "The launcher follows the macOS language preferences and supports English, German, French, Spanish, Italian and Japanese.\n"
              "If the image cannot be located automatically, Play asks you to choose it.\n"
              "First Play verifies the disc executable and copies about 6 GB of files.\n"
-@@ -150,6 +165,7 @@ def package(build, sdk, arch, output):
+             "Later launches reuse the extracted copy; the ISO is no longer needed.\n"
+@@ -150,6 +169,7 @@ def package(build, sdk, arch, output):
              "New or changed packages are checked and installed at game startup.\n"
              "Display offers language, full screen/windowed mode, render resolution,\n"
              "Retina output, optional display VSync, smoothing and texture filtering.\n"
@@ -638,3 +972,963 @@ index 0000000..201fa0f
 +}
 +guard let data = canvas.tiffRepresentation, let rep = NSBitmapImageRep(data:data), let png = rep.representation(using:.png,properties:[:]) else { fatalError("Cannot render wrapper icon") }
 +try png.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+diff --git a/macos/localizations/de.lproj/Launcher.strings b/macos/localizations/de.lproj/Launcher.strings
+new file mode 100644
+index 0000000..a05e440
+--- /dev/null
++++ b/macos/localizations/de.lproj/Launcher.strings
+@@ -0,0 +1,154 @@
++"1× — 720p (recommended)" = "1× — 720p (empfohlen)";
++"2× — 1440p (experimental)" = "2× — 1440p (experimentell)";
++"3× — 2160p / 4K (experimental)" = "3× — 2160p / 4K (experimentell)";
++"4× (standard)" = "4× (Standard)";
++"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch." = "720p mit logischer Ausgabeauflösung reduziert die GPU-Last. Höhere Auflösungen sind experimentell und benötigen mehr Speicher. VSync kann die Latenz erhöhen. Neue Shader können kurze Einbrüche verursachen.\n\nIm Spiel: F3 zeigt Statistiken, F4 öffnet erweiterte Einstellungen. Änderungen gelten beim nächsten Start.";
++"Accelerate" = "Beschleunigen";
++"Action" = "Aktion";
++"Apply" = "Übernehmen";
++"Back" = "Zurück";
++"Brake" = "Bremsen";
++"Cancel" = "Abbrechen";
++"Checking connected controllers…" = "Verbundene Controller werden geprüft…";
++"Checking your Europe disc image…" = "Europäische Disc-ISO wird geprüft…";
++"Choose / Import ISO…" = "ISO auswählen / importieren…";
++"Choose your Ridge Racer 6 Europe disc image" = "Europäische Ridge Racer 6-ISO auswählen";
++"Circle" = "Kreis";
++"Circle ○" = "Kreis ○";
++"Clear" = "Löschen";
++"Compile shaders asynchronously" = "Shader asynchron kompilieren";
++"Confirm" = "Bestätigen";
++"Controller" = "Controller";
++"Controller detection is unavailable. The game will try again when you Play." = "Controllererkennung nicht verfügbar. Beim Spielen wird es erneut versucht.";
++"Controller test — select a device, then move the sticks, triggers and buttons." = "Controllertest — Gerät auswählen und Sticks, Trigger und Buttons betätigen.";
++"Copy" = "Kopieren";
++"Copying game files: %.0f%% (about 6 GB)" = "Spieldateien werden kopiert: %.0f%% (etwa 6 GB)";
++"Cross" = "Kreuz";
++"Cross ✕" = "Kreuz ✕";
++"Custom (keep current setting)" = "Benutzerdefiniert (beibehalten)";
++"Cut" = "Ausschneiden";
++"D-pad down" = "Steuerkreuz unten";
++"D-pad left" = "Steuerkreuz links";
++"D-pad right" = "Steuerkreuz rechts";
++"D-pad up" = "Steuerkreuz oben";
++"D-pad ←" = "Steuerkreuz ←";
++"D-pad ↑" = "Steuerkreuz ↑";
++"D-pad →" = "Steuerkreuz →";
++"D-pad ↓" = "Steuerkreuz ↓";
++"Dead zone" = "Totzone";
++"Discard" = "Verwerfen";
++"Display VSync" = "Bildschirm-VSync";
++"Edge smoothing" = "Kantenglättung";
++"Edit" = "Bearbeiten";
++"Full screen" = "Vollbild";
++"Game Files" = "Spieldaten";
++"Game closed. Ready to play again." = "Spiel beendet. Bereit für einen neuen Start.";
++"Game files are included in this local app. Play starts directly from its bundle." = "Die Spieldateien sind in dieser App enthalten. Spielen startet direkt aus dem App-Bundle.";
++"Game files need preparing. Play will ask for your Europe disc image." = "Spieldateien fehlen. Beim Spielen wird die europäische Disc-ISO abgefragt.";
++"Game files ready. Choose your settings, then Play." = "Spieldateien bereit. Einstellungen wählen und spielen.";
++"Game language" = "Spielsprache";
++"Game running. Quit from the game to return to the launcher." = "Spiel läuft. Beende das Spiel, um zum Launcher zurückzukehren.";
++"Game stopped unexpectedly. Open Logs in Game Files for details." = "Spiel unerwartet beendet. Protokolle unter Spieldaten öffnen.";
++"Game version %@\nApp version %@" = "Spielversion %@\nApp-Version %@";
++"Graphics" = "Grafik";
++"High density (sharper output)" = "Hohe Pixeldichte (schärferes Bild)";
++"Input" = "Eingabe";
++"Keep Playing" = "Weiterspielen";
++"Keyboard" = "Tastatur";
++"Keyboard controls" = "Tastatursteuerung";
++"Left shoulder" = "Linke Schultertaste";
++"Left stick click" = "Linken Stick drücken";
++"Left stick ←" = "Linker Stick ←";
++"Left stick ↑" = "Linker Stick ↑";
++"Left stick →" = "Linker Stick →";
++"Left stick ↓" = "Linker Stick ↓";
++"Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@" = "Links: %+.2f, %+.2f   Rechts: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@";
++"Logical resolution (lower GPU cost)" = "Logische Auflösung (geringere GPU-Last)";
++"Menu" = "Menü";
++"Navigate down" = "Navigation nach unten";
++"Navigate up" = "Navigation nach oben";
++"Nintendo profile" = "Nintendo-Profil";
++"No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below." = "Kein Controller verbunden. Über Bluetooth in macOS koppeln oder per USB anschließen.\nDie Tastatursteuerung steht unten zur Verfügung.";
++"Off" = "Aus";
++"Off — prefer lowest latency" = "Aus — niedrigste Latenz";
++"On — sync presentation to the display" = "Ein — Ausgabe mit Bildschirm synchronisieren";
++"Open Bundled Game Files" = "Enthaltene Spieldateien öffnen";
++"Open DLC Folder" = "DLC-Ordner öffnen";
++"Open Data Folder" = "Datenordner öffnen";
++"Open Game Files" = "Spieldateien öffnen";
++"Open Logs" = "Protokolle öffnen";
++"Options" = "Optionen";
++"Original settings retained." = "Ursprüngliche Einstellungen beibehalten.";
++"Paste" = "Einsetzen";
++"Play" = "Spielen";
++"PlayStation profile" = "PlayStation-Profil";
++"Preparing Ridge Racer 6" = "Ridge Racer 6 wird vorbereitet";
++"Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels." = "Taste drücken, bei Bedarf mit Shift, Ctrl oder Option. Die aktuelle Belegung wird ersetzt. Command-Kürzel sind macOS vorbehalten. Escape bricht ab.";
++"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts." = "Lege eigene DLC-Pakete im DLC-Ordner ab. Neue oder geänderte Pakete werden beim Spielstart geprüft und installiert.";
++"Quit" = "Beenden";
++"Quit Ridge Racer 6" = "Ridge Racer 6 beenden";
++"Quit from the game to finish saving and return to the launcher." = "Beende das Spiel, um zu speichern und zum Launcher zurückzukehren.";
++"Render resolution" = "Renderauflösung";
++"Reset Keyboard" = "Tastatur zurücksetzen";
++"Reset Profile" = "Profil zurücksetzen";
++"Retina output" = "Retina-Ausgabe";
++"Ridge Racer 6 could not start" = "Ridge Racer 6 konnte nicht gestartet werden";
++"Right shoulder" = "Rechte Schultertaste";
++"Right stick click" = "Rechten Stick drücken";
++"Right stick down" = "Rechter Stick nach unten";
++"Right stick left" = "Rechter Stick nach links";
++"Right stick right" = "Rechter Stick nach rechts";
++"Right stick up" = "Rechter Stick nach oben";
++"Right stick ←" = "Rechter Stick ←";
++"Right stick ↑" = "Rechter Stick ↑";
++"Right stick →" = "Rechter Stick →";
++"Right stick ↓" = "Rechter Stick ↓";
++"Save" = "Speichern";
++"Save your settings before closing?" = "Einstellungen vor dem Schließen speichern?";
++"Screen" = "Bildschirm";
++"Select / back" = "Select / Zurück";
++"Select All" = "Alles auswählen";
++"Select a digital controller button in the table." = "Digitalen Controller-Button in der Tabelle auswählen.";
++"Select a row first, then Set Key." = "Zuerst eine Zeile auswählen, dann Taste wählen.";
++"Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts." = "Zeile auswählen, um einen Controller-Button oder eine Taste zu ändern. Button-Belegungen lassen sich tauschen. Shift, Ctrl und Alt sind als Modifikatoren verfügbar.";
++"Sensitivity" = "Empfindlichkeit";
++"Set Button…" = "Button wählen…";
++"Set Key…" = "Taste wählen…";
++"Set button for %@" = "Button für %@ festlegen";
++"Set key for %@" = "Taste für %@ festlegen";
++"Settings are already saved." = "Einstellungen sind bereits gespeichert.";
++"Settings could not be read: " = "Einstellungen konnten nicht gelesen werden: ";
++"Settings could not be saved: " = "Einstellungen konnten nicht gespeichert werden: ";
++"Settings saved. They apply when you press Play." = "Einstellungen gespeichert. Sie gelten beim Spielen.";
++"Settings, saves and logs are kept outside the app." = "Einstellungen, Spielstände und Protokolle liegen außerhalb der App.";
++"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them." = "Einstellungen, Spielstände, Spieldateien und Protokolle liegen außerhalb der App. Beim Ersetzen der App bleiben sie erhalten.";
++"Share" = "Teilen";
++"Show Metal performance HUD" = "Metal-Leistungsanzeige einblenden";
++"Square" = "Quadrat";
++"Square □" = "Quadrat □";
++"Start / pause" = "Start / Pause";
++"Steer left" = "Nach links lenken";
++"Steer right" = "Nach rechts lenken";
++"Test Vibration" = "Vibration testen";
++"Texture filtering" = "Texturfilterung";
++"The bundled game executable could not start." = "Das enthaltene Spielprogramm konnte nicht gestartet werden.";
++"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files." = "Beim ersten Start wird die ISO geprüft und etwa 6 GB kopiert. Lege eine ISO neben die App oder wähle sie unten aus. Weitere Starts verwenden die kopierten Dateien.";
++"The game is still running" = "Das Spiel läuft noch";
++"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt." = "Die ISO konnte nicht kopiert werden. Prüfe, ob sie vollständig ist und mindestens 6 GB frei sind. Teilweise kopierte Dateien bleiben für den nächsten Versuch erhalten.";
++"There is not enough free disk space to copy the game files (about 6 GB)." = "Nicht genug freier Speicher zum Kopieren der Spieldateien (etwa 6 GB).";
++"This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match." = "Diese Version benötigt die europäische Ridge Racer 6-ISO. Die ausführbare Datei stimmt nicht überein.";
++"This controller could not vibrate. Try USB or another connection." = "Dieser Controller konnte nicht vibrieren. USB oder eine andere Verbindung versuchen.";
++"This is not a supported, intact Xbox 360 game disc image." = "Dies ist keine unterstützte, unbeschädigte Xbox-360-Spiel-ISO.";
++"Triangle" = "Dreieck";
++"Triangle △" = "Dreieck △";
++"Unable to access game files: " = "Zugriff auf Spieldateien fehlgeschlagen: ";
++"Unsaved changes. Save Settings or Play to apply them." = "Ungespeicherte Änderungen. Speichern oder spielen, um sie anzuwenden.";
++"Unsaved controller changes." = "Ungespeicherte Controlleränderungen.";
++"Unsaved keyboard changes." = "Ungespeicherte Tastaturänderungen.";
++"Vibration test sent to the selected controller." = "Vibrationstest an den gewählten Controller gesendet.";
++"View" = "Ansicht";
++"Window" = "Fenster";
++"X button" = "X-Taste";
++"Xbox profile" = "Xbox-Profil";
++"Y button" = "Y-Taste";
++"Your Ridge Racer 6 Europe disc" = "Deine europäische Ridge Racer 6-Disc";
+diff --git a/macos/localizations/en.lproj/Launcher.strings b/macos/localizations/en.lproj/Launcher.strings
+new file mode 100644
+index 0000000..51fc79e
+--- /dev/null
++++ b/macos/localizations/en.lproj/Launcher.strings
+@@ -0,0 +1,154 @@
++"1× — 720p (recommended)" = "1× — 720p (recommended)";
++"2× — 1440p (experimental)" = "2× — 1440p (experimental)";
++"3× — 2160p / 4K (experimental)" = "3× — 2160p / 4K (experimental)";
++"4× (standard)" = "4× (standard)";
++"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch." = "720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch.";
++"Accelerate" = "Accelerate";
++"Action" = "Action";
++"Apply" = "Apply";
++"Back" = "Back";
++"Brake" = "Brake";
++"Cancel" = "Cancel";
++"Checking connected controllers…" = "Checking connected controllers…";
++"Checking your Europe disc image…" = "Checking your Europe disc image…";
++"Choose / Import ISO…" = "Choose / Import ISO…";
++"Choose your Ridge Racer 6 Europe disc image" = "Choose your Ridge Racer 6 Europe disc image";
++"Circle" = "Circle";
++"Circle ○" = "Circle ○";
++"Clear" = "Clear";
++"Compile shaders asynchronously" = "Compile shaders asynchronously";
++"Confirm" = "Confirm";
++"Controller" = "Controller";
++"Controller detection is unavailable. The game will try again when you Play." = "Controller detection is unavailable. The game will try again when you Play.";
++"Controller test — select a device, then move the sticks, triggers and buttons." = "Controller test — select a device, then move the sticks, triggers and buttons.";
++"Copy" = "Copy";
++"Copying game files: %.0f%% (about 6 GB)" = "Copying game files: %.0f%% (about 6 GB)";
++"Cross" = "Cross";
++"Cross ✕" = "Cross ✕";
++"Custom (keep current setting)" = "Custom (keep current setting)";
++"Cut" = "Cut";
++"D-pad down" = "D-pad down";
++"D-pad left" = "D-pad left";
++"D-pad right" = "D-pad right";
++"D-pad up" = "D-pad up";
++"D-pad ←" = "D-pad ←";
++"D-pad ↑" = "D-pad ↑";
++"D-pad →" = "D-pad →";
++"D-pad ↓" = "D-pad ↓";
++"Dead zone" = "Dead zone";
++"Discard" = "Discard";
++"Display VSync" = "Display VSync";
++"Edge smoothing" = "Edge smoothing";
++"Edit" = "Edit";
++"Full screen" = "Full screen";
++"Game Files" = "Game Files";
++"Game closed. Ready to play again." = "Game closed. Ready to play again.";
++"Game files are included in this local app. Play starts directly from its bundle." = "Game files are included in this local app. Play starts directly from its bundle.";
++"Game files need preparing. Play will ask for your Europe disc image." = "Game files need preparing. Play will ask for your Europe disc image.";
++"Game files ready. Choose your settings, then Play." = "Game files ready. Choose your settings, then Play.";
++"Game language" = "Game language";
++"Game running. Quit from the game to return to the launcher." = "Game running. Quit from the game to return to the launcher.";
++"Game stopped unexpectedly. Open Logs in Game Files for details." = "Game stopped unexpectedly. Open Logs in Game Files for details.";
++"Game version %@\nApp version %@" = "Game version %@\nApp version %@";
++"Graphics" = "Graphics";
++"High density (sharper output)" = "High density (sharper output)";
++"Input" = "Input";
++"Keep Playing" = "Keep Playing";
++"Keyboard" = "Keyboard";
++"Keyboard controls" = "Keyboard controls";
++"Left shoulder" = "Left shoulder";
++"Left stick click" = "Left stick click";
++"Left stick ←" = "Left stick ←";
++"Left stick ↑" = "Left stick ↑";
++"Left stick →" = "Left stick →";
++"Left stick ↓" = "Left stick ↓";
++"Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@" = "Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@";
++"Logical resolution (lower GPU cost)" = "Logical resolution (lower GPU cost)";
++"Menu" = "Menu";
++"Navigate down" = "Navigate down";
++"Navigate up" = "Navigate up";
++"Nintendo profile" = "Nintendo profile";
++"No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below." = "No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below.";
++"Off" = "Off";
++"Off — prefer lowest latency" = "Off — prefer lowest latency";
++"On — sync presentation to the display" = "On — sync presentation to the display";
++"Open Bundled Game Files" = "Open Bundled Game Files";
++"Open DLC Folder" = "Open DLC Folder";
++"Open Data Folder" = "Open Data Folder";
++"Open Game Files" = "Open Game Files";
++"Open Logs" = "Open Logs";
++"Options" = "Options";
++"Original settings retained." = "Original settings retained.";
++"Paste" = "Paste";
++"Play" = "Play";
++"PlayStation profile" = "PlayStation profile";
++"Preparing Ridge Racer 6" = "Preparing Ridge Racer 6";
++"Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels." = "Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels.";
++"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts." = "Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts.";
++"Quit" = "Quit";
++"Quit Ridge Racer 6" = "Quit Ridge Racer 6";
++"Quit from the game to finish saving and return to the launcher." = "Quit from the game to finish saving and return to the launcher.";
++"Render resolution" = "Render resolution";
++"Reset Keyboard" = "Reset Keyboard";
++"Reset Profile" = "Reset Profile";
++"Retina output" = "Retina output";
++"Ridge Racer 6 could not start" = "Ridge Racer 6 could not start";
++"Right shoulder" = "Right shoulder";
++"Right stick click" = "Right stick click";
++"Right stick down" = "Right stick down";
++"Right stick left" = "Right stick left";
++"Right stick right" = "Right stick right";
++"Right stick up" = "Right stick up";
++"Right stick ←" = "Right stick ←";
++"Right stick ↑" = "Right stick ↑";
++"Right stick →" = "Right stick →";
++"Right stick ↓" = "Right stick ↓";
++"Save" = "Save";
++"Save your settings before closing?" = "Save your settings before closing?";
++"Screen" = "Screen";
++"Select / back" = "Select / back";
++"Select All" = "Select All";
++"Select a digital controller button in the table." = "Select a digital controller button in the table.";
++"Select a row first, then Set Key." = "Select a row first, then Set Key.";
++"Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts." = "Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts.";
++"Sensitivity" = "Sensitivity";
++"Set Button…" = "Set Button…";
++"Set Key…" = "Set Key…";
++"Set button for %@" = "Set button for %@";
++"Set key for %@" = "Set key for %@";
++"Settings are already saved." = "Settings are already saved.";
++"Settings could not be read: " = "Settings could not be read: ";
++"Settings could not be saved: " = "Settings could not be saved: ";
++"Settings saved. They apply when you press Play." = "Settings saved. They apply when you press Play.";
++"Settings, saves and logs are kept outside the app." = "Settings, saves and logs are kept outside the app.";
++"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them." = "Settings, saves, game files and logs stay outside the app. Replacing the app keeps them.";
++"Share" = "Share";
++"Show Metal performance HUD" = "Show Metal performance HUD";
++"Square" = "Square";
++"Square □" = "Square □";
++"Start / pause" = "Start / pause";
++"Steer left" = "Steer left";
++"Steer right" = "Steer right";
++"Test Vibration" = "Test Vibration";
++"Texture filtering" = "Texture filtering";
++"The bundled game executable could not start." = "The bundled game executable could not start.";
++"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files." = "The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files.";
++"The game is still running" = "The game is still running";
++"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt." = "The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt.";
++"There is not enough free disk space to copy the game files (about 6 GB)." = "There is not enough free disk space to copy the game files (about 6 GB).";
++"This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match." = "This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match.";
++"This controller could not vibrate. Try USB or another connection." = "This controller could not vibrate. Try USB or another connection.";
++"This is not a supported, intact Xbox 360 game disc image." = "This is not a supported, intact Xbox 360 game disc image.";
++"Triangle" = "Triangle";
++"Triangle △" = "Triangle △";
++"Unable to access game files: " = "Unable to access game files: ";
++"Unsaved changes. Save Settings or Play to apply them." = "Unsaved changes. Save Settings or Play to apply them.";
++"Unsaved controller changes." = "Unsaved controller changes.";
++"Unsaved keyboard changes." = "Unsaved keyboard changes.";
++"Vibration test sent to the selected controller." = "Vibration test sent to the selected controller.";
++"View" = "View";
++"Window" = "Window";
++"X button" = "X button";
++"Xbox profile" = "Xbox profile";
++"Y button" = "Y button";
++"Your Ridge Racer 6 Europe disc" = "Your Ridge Racer 6 Europe disc";
+diff --git a/macos/localizations/es.lproj/Launcher.strings b/macos/localizations/es.lproj/Launcher.strings
+new file mode 100644
+index 0000000..c9a8ec9
+--- /dev/null
++++ b/macos/localizations/es.lproj/Launcher.strings
+@@ -0,0 +1,154 @@
++"1× — 720p (recommended)" = "1× — 720p (recomendado)";
++"2× — 1440p (experimental)" = "2× — 1440p (experimental)";
++"3× — 2160p / 4K (experimental)" = "3× — 2160p / 4K (experimental)";
++"4× (standard)" = "4× (estándar)";
++"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch." = "720p con resolución lógica reduce la carga de la GPU. Las resoluciones superiores son experimentales y usan más memoria. VSync puede aumentar la latencia. Los shaders nuevos pueden causar breves caídas.\n\nEn el juego: F3 muestra estadísticas y F4 abre opciones avanzadas. Los cambios se aplican al reiniciar.";
++"Accelerate" = "Acelerar";
++"Action" = "Acción";
++"Apply" = "Aplicar";
++"Back" = "Atrás";
++"Brake" = "Frenar";
++"Cancel" = "Cancelar";
++"Checking connected controllers…" = "Comprobando mandos conectados…";
++"Checking your Europe disc image…" = "Comprobando tu ISO europea…";
++"Choose / Import ISO…" = "Elegir / importar ISO…";
++"Choose your Ridge Racer 6 Europe disc image" = "Elige tu ISO europea de Ridge Racer 6";
++"Circle" = "Círculo";
++"Circle ○" = "Círculo ○";
++"Clear" = "Borrar";
++"Compile shaders asynchronously" = "Compilar shaders de forma asíncrona";
++"Confirm" = "Confirmar";
++"Controller" = "Mando";
++"Controller detection is unavailable. The game will try again when you Play." = "Detección de mandos no disponible. El juego reintentará al iniciar.";
++"Controller test — select a device, then move the sticks, triggers and buttons." = "Prueba de mando — selecciona un dispositivo y usa sticks, gatillos y botones.";
++"Copy" = "Copiar";
++"Copying game files: %.0f%% (about 6 GB)" = "Copiando archivos: %.0f%% (unos 6 GB)";
++"Cross" = "Cruz";
++"Cross ✕" = "Cruz ✕";
++"Custom (keep current setting)" = "Personalizado (mantener)";
++"Cut" = "Cortar";
++"D-pad down" = "Cruceta abajo";
++"D-pad left" = "Cruceta izquierda";
++"D-pad right" = "Cruceta derecha";
++"D-pad up" = "Cruceta arriba";
++"D-pad ←" = "Cruceta ←";
++"D-pad ↑" = "Cruceta ↑";
++"D-pad →" = "Cruceta →";
++"D-pad ↓" = "Cruceta ↓";
++"Dead zone" = "Zona muerta";
++"Discard" = "Descartar";
++"Display VSync" = "VSync de pantalla";
++"Edge smoothing" = "Suavizado de bordes";
++"Edit" = "Edición";
++"Full screen" = "Pantalla completa";
++"Game Files" = "Archivos del juego";
++"Game closed. Ready to play again." = "Juego cerrado. Listo para jugar de nuevo.";
++"Game files are included in this local app. Play starts directly from its bundle." = "Los archivos del juego están incluidos en esta app local. El juego se inicia directamente desde ella.";
++"Game files need preparing. Play will ask for your Europe disc image." = "Faltan archivos. Al jugar se solicitará tu ISO europea.";
++"Game files ready. Choose your settings, then Play." = "Archivos listos. Elige tus opciones y juega.";
++"Game language" = "Idioma del juego";
++"Game running. Quit from the game to return to the launcher." = "Juego en ejecución. Sal del juego para volver al lanzador.";
++"Game stopped unexpectedly. Open Logs in Game Files for details." = "El juego se detuvo. Abre los registros en Archivos del juego.";
++"Game version %@\nApp version %@" = "Versión del juego %@\nVersión de la app %@";
++"Graphics" = "Gráficos";
++"High density (sharper output)" = "Alta densidad (imagen más nítida)";
++"Input" = "Controles";
++"Keep Playing" = "Seguir jugando";
++"Keyboard" = "Teclado";
++"Keyboard controls" = "Controles de teclado";
++"Left shoulder" = "Botón superior izquierdo";
++"Left stick click" = "Pulsar stick izquierdo";
++"Left stick ←" = "Stick izquierdo ←";
++"Left stick ↑" = "Stick izquierdo ↑";
++"Left stick →" = "Stick izquierdo →";
++"Left stick ↓" = "Stick izquierdo ↓";
++"Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@" = "Izq.: %+.2f, %+.2f   Der.: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nBotones: %@";
++"Logical resolution (lower GPU cost)" = "Resolución lógica (menor carga de GPU)";
++"Menu" = "Menú";
++"Navigate down" = "Navegar abajo";
++"Navigate up" = "Navegar arriba";
++"Nintendo profile" = "Perfil Nintendo";
++"No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below." = "No hay mando conectado. Empareja en Bluetooth de macOS o conéctalo por USB.\nLos controles de teclado están abajo.";
++"Off" = "Desactivado";
++"Off — prefer lowest latency" = "No — menor latencia";
++"On — sync presentation to the display" = "Sí — sincronizar con la pantalla";
++"Open Bundled Game Files" = "Abrir archivos incluidos";
++"Open DLC Folder" = "Abrir carpeta DLC";
++"Open Data Folder" = "Abrir carpeta de datos";
++"Open Game Files" = "Abrir archivos del juego";
++"Open Logs" = "Abrir registros";
++"Options" = "Opciones";
++"Original settings retained." = "Opciones originales conservadas.";
++"Paste" = "Pegar";
++"Play" = "Jugar";
++"PlayStation profile" = "Perfil PlayStation";
++"Preparing Ridge Racer 6" = "Preparando Ridge Racer 6";
++"Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels." = "Pulsa una tecla, con Mayús, Ctrl u Opción si hace falta. Se sustituye la asignación actual. Los atajos Comando están reservados a macOS. Esc cancela.";
++"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts." = "Coloca tus DLC en la carpeta DLC. Los paquetes nuevos o modificados se verifican e instalan al iniciar.";
++"Quit" = "Salir";
++"Quit Ridge Racer 6" = "Salir de Ridge Racer 6";
++"Quit from the game to finish saving and return to the launcher." = "Sal del juego para terminar de guardar y volver al lanzador.";
++"Render resolution" = "Resolución de renderizado";
++"Reset Keyboard" = "Restaurar teclado";
++"Reset Profile" = "Restaurar perfil";
++"Retina output" = "Salida Retina";
++"Ridge Racer 6 could not start" = "No se pudo iniciar Ridge Racer 6";
++"Right shoulder" = "Botón superior derecho";
++"Right stick click" = "Pulsar stick derecho";
++"Right stick down" = "Stick derecho abajo";
++"Right stick left" = "Stick derecho izquierda";
++"Right stick right" = "Stick derecho derecha";
++"Right stick up" = "Stick derecho arriba";
++"Right stick ←" = "Stick derecho ←";
++"Right stick ↑" = "Stick derecho ↑";
++"Right stick →" = "Stick derecho →";
++"Right stick ↓" = "Stick derecho ↓";
++"Save" = "Guardar";
++"Save your settings before closing?" = "¿Guardar opciones antes de cerrar?";
++"Screen" = "Pantalla";
++"Select / back" = "Select / atrás";
++"Select All" = "Seleccionar todo";
++"Select a digital controller button in the table." = "Selecciona un botón digital en la tabla.";
++"Select a row first, then Set Key." = "Selecciona primero una fila y luego una tecla.";
++"Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts." = "Selecciona una fila para cambiar un botón o una tecla. Puedes intercambiar botones. Mayús, Ctrl y Alt funcionan como modificadores.";
++"Sensitivity" = "Sensibilidad";
++"Set Button…" = "Asignar botón…";
++"Set Key…" = "Asignar tecla…";
++"Set button for %@" = "Asignar botón para %@";
++"Set key for %@" = "Asignar tecla para %@";
++"Settings are already saved." = "Opciones ya guardadas.";
++"Settings could not be read: " = "No se pudieron leer las opciones: ";
++"Settings could not be saved: " = "No se pudieron guardar las opciones: ";
++"Settings saved. They apply when you press Play." = "Opciones guardadas. Se aplican al jugar.";
++"Settings, saves and logs are kept outside the app." = "Las opciones, partidas y registros se guardan fuera de la app.";
++"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them." = "Las opciones, partidas, archivos del juego y registros se guardan fuera de la app y se conservan al reemplazarla.";
++"Share" = "Compartir";
++"Show Metal performance HUD" = "Mostrar el HUD de rendimiento de Metal";
++"Square" = "Cuadrado";
++"Square □" = "Cuadrado □";
++"Start / pause" = "Inicio / pausa";
++"Steer left" = "Girar a la izquierda";
++"Steer right" = "Girar a la derecha";
++"Test Vibration" = "Probar vibración";
++"Texture filtering" = "Filtrado de texturas";
++"The bundled game executable could not start." = "No se pudo iniciar el ejecutable del juego.";
++"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files." = "Al jugar por primera vez se verifica la ISO y se copian unos 6 GB. Coloca una ISO junto a la app o selecciónala abajo. Después se reutilizan los archivos.";
++"The game is still running" = "El juego sigue en ejecución";
++"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt." = "No se pudo copiar la ISO. Comprueba que esté completa y que haya al menos 6 GB libres. Los archivos parciales se conservan para reintentar.";
++"There is not enough free disk space to copy the game files (about 6 GB)." = "No hay espacio suficiente para copiar los archivos (unos 6 GB).";
++"This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match." = "Esta versión requiere la ISO europea de Ridge Racer 6. El ejecutable de esta imagen no coincide.";
++"This controller could not vibrate. Try USB or another connection." = "El mando no ha vibrado. Prueba USB u otra conexión.";
++"This is not a supported, intact Xbox 360 game disc image." = "Esta imagen de Xbox 360 no es compatible o está dañada.";
++"Triangle" = "Triángulo";
++"Triangle △" = "Triángulo △";
++"Unable to access game files: " = "No se pudo acceder a los archivos del juego: ";
++"Unsaved changes. Save Settings or Play to apply them." = "Cambios sin guardar. Guarda o juega para aplicarlos.";
++"Unsaved controller changes." = "Cambios de mando sin guardar.";
++"Unsaved keyboard changes." = "Cambios de teclado sin guardar.";
++"Vibration test sent to the selected controller." = "Prueba de vibración enviada al mando seleccionado.";
++"View" = "Vista";
++"Window" = "Ventana";
++"X button" = "Botón X";
++"Xbox profile" = "Perfil Xbox";
++"Y button" = "Botón Y";
++"Your Ridge Racer 6 Europe disc" = "Tu disco europeo de Ridge Racer 6";
+diff --git a/macos/localizations/fr.lproj/Launcher.strings b/macos/localizations/fr.lproj/Launcher.strings
+new file mode 100644
+index 0000000..dde2bce
+--- /dev/null
++++ b/macos/localizations/fr.lproj/Launcher.strings
+@@ -0,0 +1,154 @@
++"1× — 720p (recommended)" = "1× — 720p (recommandé)";
++"2× — 1440p (experimental)" = "2× — 1440p (expérimental)";
++"3× — 2160p / 4K (experimental)" = "3× — 2160p / 4K (expérimental)";
++"4× (standard)" = "4× (standard)";
++"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch." = "Le 720p en résolution logique réduit la charge GPU. Les résolutions supérieures sont expérimentales et utilisent plus de mémoire. La VSync peut augmenter la latence. De nouveaux shaders peuvent causer de brefs ralentissements.\n\nEn jeu : F3 affiche les statistiques, F4 ouvre les réglages avancés. Changements au prochain lancement.";
++"Accelerate" = "Accélérer";
++"Action" = "Action";
++"Apply" = "Appliquer";
++"Back" = "Retour";
++"Brake" = "Freiner";
++"Cancel" = "Annuler";
++"Checking connected controllers…" = "Recherche des manettes connectées…";
++"Checking your Europe disc image…" = "Vérification de votre ISO européenne…";
++"Choose / Import ISO…" = "Choisir / importer ISO…";
++"Choose your Ridge Racer 6 Europe disc image" = "Choisissez l’ISO européenne de Ridge Racer 6";
++"Circle" = "Rond";
++"Circle ○" = "Rond ○";
++"Clear" = "Effacer";
++"Compile shaders asynchronously" = "Compiler les shaders en différé";
++"Confirm" = "Confirmer";
++"Controller" = "Manette";
++"Controller detection is unavailable. The game will try again when you Play." = "Détection des manettes indisponible. Le jeu réessaiera au lancement.";
++"Controller test — select a device, then move the sticks, triggers and buttons." = "Test manette — choisissez un appareil puis utilisez sticks, gâchettes et boutons.";
++"Copy" = "Copier";
++"Copying game files: %.0f%% (about 6 GB)" = "Copie des fichiers : %.0f%% (environ 6 Go)";
++"Cross" = "Croix";
++"Cross ✕" = "Croix ✕";
++"Custom (keep current setting)" = "Personnalisé (conserver)";
++"Cut" = "Couper";
++"D-pad down" = "Croix bas";
++"D-pad left" = "Croix gauche";
++"D-pad right" = "Croix droite";
++"D-pad up" = "Croix haut";
++"D-pad ←" = "Croix ←";
++"D-pad ↑" = "Croix ↑";
++"D-pad →" = "Croix →";
++"D-pad ↓" = "Croix ↓";
++"Dead zone" = "Zone morte";
++"Discard" = "Ignorer";
++"Display VSync" = "VSync de l’écran";
++"Edge smoothing" = "Anticrénelage";
++"Edit" = "Édition";
++"Full screen" = "Plein écran";
++"Game Files" = "Fichiers du jeu";
++"Game closed. Ready to play again." = "Jeu fermé. Prêt à rejouer.";
++"Game files are included in this local app. Play starts directly from its bundle." = "Les fichiers du jeu sont inclus dans cette app locale. Le jeu démarre directement depuis l’app.";
++"Game files need preparing. Play will ask for your Europe disc image." = "Fichiers à préparer. Votre ISO européenne sera demandée au lancement.";
++"Game files ready. Choose your settings, then Play." = "Fichiers du jeu prêts. Choisissez vos réglages puis jouez.";
++"Game language" = "Langue du jeu";
++"Game running. Quit from the game to return to the launcher." = "Jeu en cours. Quittez le jeu pour revenir au lanceur.";
++"Game stopped unexpectedly. Open Logs in Game Files for details." = "Le jeu s’est arrêté. Ouvrez les journaux dans Fichiers du jeu.";
++"Game version %@\nApp version %@" = "Version du jeu %@\nVersion de l’app %@";
++"Graphics" = "Graphismes";
++"High density (sharper output)" = "Haute densité (image plus nette)";
++"Input" = "Commandes";
++"Keep Playing" = "Continuer à jouer";
++"Keyboard" = "Clavier";
++"Keyboard controls" = "Commandes clavier";
++"Left shoulder" = "Gâchette haute gauche";
++"Left stick click" = "Clic stick gauche";
++"Left stick ←" = "Stick gauche ←";
++"Left stick ↑" = "Stick gauche ↑";
++"Left stick →" = "Stick gauche →";
++"Left stick ↓" = "Stick gauche ↓";
++"Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@" = "Gauche : %+.2f, %+.2f   Droite : %+.2f, %+.2f   LT / RT : %.0f%% / %.0f%%\nBoutons : %@";
++"Logical resolution (lower GPU cost)" = "Résolution logique (GPU moins sollicité)";
++"Menu" = "Menu";
++"Navigate down" = "Navigation bas";
++"Navigate up" = "Navigation haut";
++"Nintendo profile" = "Profil Nintendo";
++"No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below." = "Aucune manette. Jumelez-la dans les réglages Bluetooth de macOS ou branchez-la en USB.\nLes commandes clavier sont disponibles ci-dessous.";
++"Off" = "Désactivé";
++"Off — prefer lowest latency" = "Désactivé — latence minimale";
++"On — sync presentation to the display" = "Activé — synchroniser avec l’écran";
++"Open Bundled Game Files" = "Ouvrir les fichiers inclus";
++"Open DLC Folder" = "Ouvrir le dossier DLC";
++"Open Data Folder" = "Ouvrir le dossier de données";
++"Open Game Files" = "Ouvrir les fichiers du jeu";
++"Open Logs" = "Ouvrir les journaux";
++"Options" = "Options";
++"Original settings retained." = "Réglages d’origine conservés.";
++"Paste" = "Coller";
++"Play" = "Jouer";
++"PlayStation profile" = "Profil PlayStation";
++"Preparing Ridge Racer 6" = "Préparation de Ridge Racer 6";
++"Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels." = "Appuyez sur une touche, avec Maj, Ctrl ou Option au besoin. L’affectation actuelle est remplacée. Les raccourcis Commande sont réservés à macOS. Échap annule.";
++"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts." = "Placez vos packs DLC dans le dossier DLC. Les packs nouveaux ou modifiés sont vérifiés et installés au démarrage.";
++"Quit" = "Quitter";
++"Quit Ridge Racer 6" = "Quitter Ridge Racer 6";
++"Quit from the game to finish saving and return to the launcher." = "Quittez le jeu pour terminer la sauvegarde et revenir au lanceur.";
++"Render resolution" = "Résolution de rendu";
++"Reset Keyboard" = "Réinit. clavier";
++"Reset Profile" = "Réinit. profil";
++"Retina output" = "Sortie Retina";
++"Ridge Racer 6 could not start" = "Ridge Racer 6 n’a pas pu démarrer";
++"Right shoulder" = "Gâchette haute droite";
++"Right stick click" = "Clic stick droit";
++"Right stick down" = "Stick droit bas";
++"Right stick left" = "Stick droit gauche";
++"Right stick right" = "Stick droit droite";
++"Right stick up" = "Stick droit haut";
++"Right stick ←" = "Stick droit ←";
++"Right stick ↑" = "Stick droit ↑";
++"Right stick →" = "Stick droit →";
++"Right stick ↓" = "Stick droit ↓";
++"Save" = "Enregistrer";
++"Save your settings before closing?" = "Enregistrer les réglages avant de fermer ?";
++"Screen" = "Affichage";
++"Select / back" = "Select / retour";
++"Select All" = "Tout sélectionner";
++"Select a digital controller button in the table." = "Sélectionnez un bouton numérique dans le tableau.";
++"Select a row first, then Set Key." = "Sélectionnez d’abord une ligne, puis la touche.";
++"Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts." = "Sélectionnez une ligne pour modifier un bouton ou une touche. Les boutons peuvent être permutés. Maj, Ctrl et Alt sont utilisables comme modificateurs.";
++"Sensitivity" = "Sensibilité";
++"Set Button…" = "Choisir bouton…";
++"Set Key…" = "Choisir touche…";
++"Set button for %@" = "Choisir le bouton pour %@";
++"Set key for %@" = "Choisir la touche pour %@";
++"Settings are already saved." = "Réglages déjà enregistrés.";
++"Settings could not be read: " = "Impossible de lire les réglages : ";
++"Settings could not be saved: " = "Impossible d’enregistrer les réglages : ";
++"Settings saved. They apply when you press Play." = "Réglages enregistrés. Ils s’appliquent au lancement.";
++"Settings, saves and logs are kept outside the app." = "Les réglages, sauvegardes et journaux restent hors de l’app.";
++"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them." = "Les réglages, sauvegardes, fichiers du jeu et journaux restent hors de l’app et sont conservés lors d’un remplacement.";
++"Share" = "Partager";
++"Show Metal performance HUD" = "Afficher le HUD de performances Metal";
++"Square" = "Carré";
++"Square □" = "Carré □";
++"Start / pause" = "Démarrer / pause";
++"Steer left" = "Tourner à gauche";
++"Steer right" = "Tourner à droite";
++"Test Vibration" = "Tester les vibrations";
++"Texture filtering" = "Filtrage des textures";
++"The bundled game executable could not start." = "L’exécutable du jeu n’a pas pu démarrer.";
++"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files." = "Au premier lancement, l’ISO est vérifiée et environ 6 Go sont copiés. Placez une ISO à côté de l’app ou choisissez-la ci-dessous. Les fichiers sont réutilisés ensuite.";
++"The game is still running" = "Le jeu est toujours en cours";
++"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt." = "Impossible de copier l’ISO. Vérifiez qu’elle est complète et qu’au moins 6 Go sont libres. Les fichiers partiels sont conservés pour une nouvelle tentative.";
++"There is not enough free disk space to copy the game files (about 6 GB)." = "Espace disque insuffisant pour copier les fichiers (environ 6 Go).";
++"This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match." = "Cette version nécessite l’ISO européenne de Ridge Racer 6. L’exécutable de cette image ne correspond pas.";
++"This controller could not vibrate. Try USB or another connection." = "La manette n’a pas vibré. Essayez l’USB ou une autre connexion.";
++"This is not a supported, intact Xbox 360 game disc image." = "Cette image de jeu Xbox 360 n’est pas prise en charge ou est endommagée.";
++"Triangle" = "Triangle";
++"Triangle △" = "Triangle △";
++"Unable to access game files: " = "Impossible d’accéder aux fichiers du jeu : ";
++"Unsaved changes. Save Settings or Play to apply them." = "Modifications non enregistrées. Enregistrez ou jouez pour les appliquer.";
++"Unsaved controller changes." = "Modifications manette non enregistrées.";
++"Unsaved keyboard changes." = "Modifications clavier non enregistrées.";
++"Vibration test sent to the selected controller." = "Test de vibration envoyé à la manette sélectionnée.";
++"View" = "Affichage";
++"Window" = "Fenêtre";
++"X button" = "Bouton X";
++"Xbox profile" = "Profil Xbox";
++"Y button" = "Bouton Y";
++"Your Ridge Racer 6 Europe disc" = "Votre disque européen Ridge Racer 6";
+diff --git a/macos/localizations/it.lproj/Launcher.strings b/macos/localizations/it.lproj/Launcher.strings
+new file mode 100644
+index 0000000..6f7150e
+--- /dev/null
++++ b/macos/localizations/it.lproj/Launcher.strings
+@@ -0,0 +1,154 @@
++"1× — 720p (recommended)" = "1× — 720p (consigliato)";
++"2× — 1440p (experimental)" = "2× — 1440p (sperimentale)";
++"3× — 2160p / 4K (experimental)" = "3× — 2160p / 4K (sperimentale)";
++"4× (standard)" = "4× (standard)";
++"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch." = "Il 720p con risoluzione logica riduce il carico GPU. Risoluzioni superiori sono sperimentali e usano più memoria. VSync può aumentare la latenza. Nuovi shader possono causare brevi cali.\n\nIn gioco: F3 mostra le statistiche, F4 apre le impostazioni avanzate. Le modifiche valgono dal prossimo avvio.";
++"Accelerate" = "Accelera";
++"Action" = "Azione";
++"Apply" = "Applica";
++"Back" = "Indietro";
++"Brake" = "Frena";
++"Cancel" = "Annulla";
++"Checking connected controllers…" = "Ricerca dei controller collegati…";
++"Checking your Europe disc image…" = "Verifica dell’ISO europea…";
++"Choose / Import ISO…" = "Scegli / importa ISO…";
++"Choose your Ridge Racer 6 Europe disc image" = "Scegli l’ISO europea di Ridge Racer 6";
++"Circle" = "Cerchio";
++"Circle ○" = "Cerchio ○";
++"Clear" = "Cancella";
++"Compile shaders asynchronously" = "Compila shader in modo asincrono";
++"Confirm" = "Conferma";
++"Controller" = "Controller";
++"Controller detection is unavailable. The game will try again when you Play." = "Rilevamento controller non disponibile. Il gioco riproverà all’avvio.";
++"Controller test — select a device, then move the sticks, triggers and buttons." = "Test controller — seleziona un dispositivo e usa levette, grilletti e pulsanti.";
++"Copy" = "Copia";
++"Copying game files: %.0f%% (about 6 GB)" = "Copia dei file: %.0f%% (circa 6 GB)";
++"Cross" = "Croce";
++"Cross ✕" = "Croce ✕";
++"Custom (keep current setting)" = "Personalizzato (mantieni)";
++"Cut" = "Taglia";
++"D-pad down" = "Croce giù";
++"D-pad left" = "Croce a sinistra";
++"D-pad right" = "Croce a destra";
++"D-pad up" = "Croce su";
++"D-pad ←" = "Croce ←";
++"D-pad ↑" = "Croce ↑";
++"D-pad →" = "Croce →";
++"D-pad ↓" = "Croce ↓";
++"Dead zone" = "Zona morta";
++"Discard" = "Scarta";
++"Display VSync" = "VSync schermo";
++"Edge smoothing" = "Antialiasing";
++"Edit" = "Modifica";
++"Full screen" = "Schermo intero";
++"Game Files" = "File di gioco";
++"Game closed. Ready to play again." = "Gioco chiuso. Pronto per giocare di nuovo.";
++"Game files are included in this local app. Play starts directly from its bundle." = "I file di gioco sono inclusi in questa app locale. Il gioco si avvia direttamente dall’app.";
++"Game files need preparing. Play will ask for your Europe disc image." = "File da preparare. All’avvio verrà richiesta l’ISO europea.";
++"Game files ready. Choose your settings, then Play." = "File di gioco pronti. Scegli le impostazioni e gioca.";
++"Game language" = "Lingua del gioco";
++"Game running. Quit from the game to return to the launcher." = "Gioco in esecuzione. Esci dal gioco per tornare al launcher.";
++"Game stopped unexpectedly. Open Logs in Game Files for details." = "Il gioco si è arrestato. Apri i log in File di gioco.";
++"Game version %@\nApp version %@" = "Versione gioco %@\nVersione app %@";
++"Graphics" = "Grafica";
++"High density (sharper output)" = "Alta densità (immagine più nitida)";
++"Input" = "Comandi";
++"Keep Playing" = "Continua a giocare";
++"Keyboard" = "Tastiera";
++"Keyboard controls" = "Comandi tastiera";
++"Left shoulder" = "Dorsale sinistro";
++"Left stick click" = "Clic levetta sinistra";
++"Left stick ←" = "Levetta sinistra ←";
++"Left stick ↑" = "Levetta sinistra ↑";
++"Left stick →" = "Levetta sinistra →";
++"Left stick ↓" = "Levetta sinistra ↓";
++"Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@" = "Sinistra: %+.2f, %+.2f   Destra: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nPulsanti: %@";
++"Logical resolution (lower GPU cost)" = "Risoluzione logica (minor carico GPU)";
++"Menu" = "Menu";
++"Navigate down" = "Naviga giù";
++"Navigate up" = "Naviga su";
++"Nintendo profile" = "Profilo Nintendo";
++"No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below." = "Nessun controller collegato. Abbinalo nelle impostazioni Bluetooth di macOS o connettilo via USB.\nI comandi tastiera sono sotto.";
++"Off" = "Disattivato";
++"Off — prefer lowest latency" = "No — latenza minima";
++"On — sync presentation to the display" = "Sì — sincronizza con lo schermo";
++"Open Bundled Game Files" = "Apri file inclusi";
++"Open DLC Folder" = "Apri cartella DLC";
++"Open Data Folder" = "Apri cartella dati";
++"Open Game Files" = "Apri file di gioco";
++"Open Logs" = "Apri log";
++"Options" = "Opzioni";
++"Original settings retained." = "Impostazioni originali mantenute.";
++"Paste" = "Incolla";
++"Play" = "Gioca";
++"PlayStation profile" = "Profilo PlayStation";
++"Preparing Ridge Racer 6" = "Preparazione di Ridge Racer 6";
++"Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels." = "Premi un tasto, con Maiusc, Ctrl oppure Opzione. Sostituisce l’assegnazione attuale. Le scorciatoie Comando sono riservate a macOS. Esc annulla.";
++"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts." = "Metti i tuoi pacchetti DLC nella cartella DLC. I pacchetti nuovi o modificati vengono verificati e installati all’avvio.";
++"Quit" = "Esci";
++"Quit Ridge Racer 6" = "Esci da Ridge Racer 6";
++"Quit from the game to finish saving and return to the launcher." = "Esci dal gioco per completare il salvataggio e tornare al launcher.";
++"Render resolution" = "Risoluzione di rendering";
++"Reset Keyboard" = "Ripristina tastiera";
++"Reset Profile" = "Ripristina profilo";
++"Retina output" = "Output Retina";
++"Ridge Racer 6 could not start" = "Impossibile avviare Ridge Racer 6";
++"Right shoulder" = "Dorsale destro";
++"Right stick click" = "Clic levetta destra";
++"Right stick down" = "Levetta destra giù";
++"Right stick left" = "Levetta destra a sinistra";
++"Right stick right" = "Levetta destra a destra";
++"Right stick up" = "Levetta destra su";
++"Right stick ←" = "Levetta destra ←";
++"Right stick ↑" = "Levetta destra ↑";
++"Right stick →" = "Levetta destra →";
++"Right stick ↓" = "Levetta destra ↓";
++"Save" = "Salva";
++"Save your settings before closing?" = "Salvare le impostazioni prima di chiudere?";
++"Screen" = "Schermo";
++"Select / back" = "Select / indietro";
++"Select All" = "Seleziona tutto";
++"Select a digital controller button in the table." = "Seleziona un pulsante digitale nella tabella.";
++"Select a row first, then Set Key." = "Seleziona prima una riga, poi il tasto.";
++"Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts." = "Seleziona una riga per modificare un pulsante o un tasto. Puoi scambiare i pulsanti. Maiusc, Ctrl e Alt sono modificatori.";
++"Sensitivity" = "Sensibilità";
++"Set Button…" = "Scegli pulsante…";
++"Set Key…" = "Scegli tasto…";
++"Set button for %@" = "Assegna pulsante per %@";
++"Set key for %@" = "Assegna tasto per %@";
++"Settings are already saved." = "Impostazioni già salvate.";
++"Settings could not be read: " = "Impossibile leggere le impostazioni: ";
++"Settings could not be saved: " = "Impossibile salvare le impostazioni: ";
++"Settings saved. They apply when you press Play." = "Impostazioni salvate. Si applicano quando giochi.";
++"Settings, saves and logs are kept outside the app." = "Impostazioni, salvataggi e log restano fuori dall’app.";
++"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them." = "Impostazioni, salvataggi, file di gioco e log restano fuori dall’app e vengono conservati quando la sostituisci.";
++"Share" = "Condividi";
++"Show Metal performance HUD" = "Mostra HUD prestazioni Metal";
++"Square" = "Quadrato";
++"Square □" = "Quadrato □";
++"Start / pause" = "Avvio / pausa";
++"Steer left" = "Svolta a sinistra";
++"Steer right" = "Svolta a destra";
++"Test Vibration" = "Prova vibrazione";
++"Texture filtering" = "Filtro texture";
++"The bundled game executable could not start." = "Impossibile avviare l’eseguibile del gioco.";
++"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files." = "Al primo avvio viene verificata l’ISO e copiato circa 6 GB. Metti un’ISO accanto all’app o selezionala qui sotto. I file vengono riutilizzati.";
++"The game is still running" = "Il gioco è ancora in esecuzione";
++"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt." = "Impossibile copiare l’ISO. Verifica che sia completa e che ci siano almeno 6 GB liberi. I file parziali vengono conservati per riprovare.";
++"There is not enough free disk space to copy the game files (about 6 GB)." = "Spazio insufficiente per copiare i file di gioco (circa 6 GB).";
++"This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match." = "Questa versione richiede l’ISO europea di Ridge Racer 6. L’eseguibile dell’immagine non corrisponde.";
++"This controller could not vibrate. Try USB or another connection." = "Il controller non ha vibrato. Prova USB o un’altra connessione.";
++"This is not a supported, intact Xbox 360 game disc image." = "Questa immagine Xbox 360 non è supportata o è danneggiata.";
++"Triangle" = "Triangolo";
++"Triangle △" = "Triangolo △";
++"Unable to access game files: " = "Impossibile accedere ai file di gioco: ";
++"Unsaved changes. Save Settings or Play to apply them." = "Modifiche non salvate. Salva o gioca per applicarle.";
++"Unsaved controller changes." = "Modifiche controller non salvate.";
++"Unsaved keyboard changes." = "Modifiche tastiera non salvate.";
++"Vibration test sent to the selected controller." = "Test vibrazione inviato al controller selezionato.";
++"View" = "Visualizza";
++"Window" = "Finestra";
++"X button" = "Pulsante X";
++"Xbox profile" = "Profilo Xbox";
++"Y button" = "Pulsante Y";
++"Your Ridge Racer 6 Europe disc" = "Il tuo disco europeo di Ridge Racer 6";
+diff --git a/macos/localizations/ja.lproj/Launcher.strings b/macos/localizations/ja.lproj/Launcher.strings
+new file mode 100644
+index 0000000..41c2d34
+--- /dev/null
++++ b/macos/localizations/ja.lproj/Launcher.strings
+@@ -0,0 +1,154 @@
++"1× — 720p (recommended)" = "1× — 720p（推奨）";
++"2× — 1440p (experimental)" = "2× — 1440p（試験的）";
++"3× — 2160p / 4K (experimental)" = "3× — 2160p / 4K（試験的）";
++"4× (standard)" = "4×（標準）";
++"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch." = "720p の論理解像度出力は GPU の負荷を軽減します。高解像度は試験的で、メモリを多く使用します。VSync は遅延を増やす場合があります。新しいシェーダーで一時的に FPS が低下することがあります。\n\nゲーム中：F3 で統計、F4 で詳細設定を表示します。変更は次回起動時に反映されます。";
++"Accelerate" = "アクセル";
++"Action" = "操作";
++"Apply" = "適用";
++"Back" = "戻る";
++"Brake" = "ブレーキ";
++"Cancel" = "キャンセル";
++"Checking connected controllers…" = "接続中のコントローラーを確認中…";
++"Checking your Europe disc image…" = "欧州版ディスクイメージを確認中…";
++"Choose / Import ISO…" = "ISO を選択・インポート…";
++"Choose your Ridge Racer 6 Europe disc image" = "Ridge Racer 6 欧州版の ISO を選択";
++"Circle" = "丸";
++"Circle ○" = "丸 ○";
++"Clear" = "クリア";
++"Compile shaders asynchronously" = "シェーダーを非同期コンパイル";
++"Confirm" = "決定";
++"Controller" = "コントローラー";
++"Controller detection is unavailable. The game will try again when you Play." = "コントローラーの検出ができません。ゲーム起動時に再試行します。";
++"Controller test — select a device, then move the sticks, triggers and buttons." = "コントローラーテスト — デバイスを選択し、スティック、トリガー、ボタンを操作します。";
++"Copy" = "コピー";
++"Copying game files: %.0f%% (about 6 GB)" = "ゲームデータをコピー中：%.0f%%（約 6 GB）";
++"Cross" = "クロス";
++"Cross ✕" = "クロス ✕";
++"Custom (keep current setting)" = "カスタム（現在の設定を維持）";
++"Cut" = "カット";
++"D-pad down" = "方向キー下";
++"D-pad left" = "方向キー左";
++"D-pad right" = "方向キー右";
++"D-pad up" = "方向キー上";
++"D-pad ←" = "方向キー ←";
++"D-pad ↑" = "方向キー ↑";
++"D-pad →" = "方向キー →";
++"D-pad ↓" = "方向キー ↓";
++"Dead zone" = "デッドゾーン";
++"Discard" = "破棄";
++"Display VSync" = "画面の垂直同期";
++"Edge smoothing" = "アンチエイリアス";
++"Edit" = "編集";
++"Full screen" = "フルスクリーン";
++"Game Files" = "ゲームデータ";
++"Game closed. Ready to play again." = "ゲームを終了しました。再びプレイできます。";
++"Game files are included in this local app. Play starts directly from its bundle." = "ゲームデータはこのアプリに含まれています。アプリ内のデータから直接起動します。";
++"Game files need preparing. Play will ask for your Europe disc image." = "ゲームデータの準備が必要です。プレイ時に欧州版 ISO を選択してください。";
++"Game files ready. Choose your settings, then Play." = "ゲームデータの準備完了。設定を選んでプレイしてください。";
++"Game language" = "ゲームの言語";
++"Game running. Quit from the game to return to the launcher." = "ゲーム実行中です。ゲームを終了するとランチャーに戻ります。";
++"Game stopped unexpectedly. Open Logs in Game Files for details." = "ゲームが予期せず停止しました。ゲームデータからログを開いてください。";
++"Game version %@\nApp version %@" = "ゲームバージョン %@\nアプリバージョン %@";
++"Graphics" = "グラフィック";
++"High density (sharper output)" = "高密度（より鮮明な表示）";
++"Input" = "操作設定";
++"Keep Playing" = "プレイを続ける";
++"Keyboard" = "キーボード";
++"Keyboard controls" = "キーボード操作";
++"Left shoulder" = "左ショルダーボタン";
++"Left stick click" = "左スティック押し込み";
++"Left stick ←" = "左スティック ←";
++"Left stick ↑" = "左スティック ↑";
++"Left stick →" = "左スティック →";
++"Left stick ↓" = "左スティック ↓";
++"Left: %+.2f, %+.2f   Right: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nButtons: %@" = "左: %+.2f, %+.2f   右: %+.2f, %+.2f   LT / RT: %.0f%% / %.0f%%\nボタン: %@";
++"Logical resolution (lower GPU cost)" = "論理解像度（GPU 負荷を軽減）";
++"Menu" = "メニュー";
++"Navigate down" = "下に移動";
++"Navigate up" = "上に移動";
++"Nintendo profile" = "Nintendo プロファイル";
++"No controller connected. Pair in macOS Bluetooth settings or connect USB.\nKeyboard controls are available below." = "コントローラーが未接続です。macOS の Bluetooth 設定でペアリングするか USB で接続してください。\n下でキーボード操作を設定できます。";
++"Off" = "オフ";
++"Off — prefer lowest latency" = "オフ — 遅延を最小化";
++"On — sync presentation to the display" = "オン — ディスプレイと同期";
++"Open Bundled Game Files" = "同梱ゲームデータを開く";
++"Open DLC Folder" = "DLC フォルダを開く";
++"Open Data Folder" = "データフォルダを開く";
++"Open Game Files" = "ゲームデータを開く";
++"Open Logs" = "ログを開く";
++"Options" = "オプション";
++"Original settings retained." = "元の設定を保持しました。";
++"Paste" = "ペースト";
++"Play" = "プレイ";
++"PlayStation profile" = "PlayStation プロファイル";
++"Preparing Ridge Racer 6" = "Ridge Racer 6 を準備中";
++"Press a key, with Shift, Control or Option if needed. This replaces the current binding. Command shortcuts are reserved by macOS. Escape cancels." = "必要に応じて Shift、Control、Option と一緒にキーを押します。現在の設定が置き換わります。Command は macOS 専用です。Esc でキャンセルします。";
++"Put your own DLC packages in the DLC folder. New or changed packages are checked and installed when the game starts." = "DLC パッケージを DLC フォルダに入れてください。新規または変更されたパッケージは起動時に確認・インストールされます。";
++"Quit" = "終了";
++"Quit Ridge Racer 6" = "Ridge Racer 6 を終了";
++"Quit from the game to finish saving and return to the launcher." = "ゲームを終了すると保存が完了し、ランチャーに戻ります。";
++"Render resolution" = "描画解像度";
++"Reset Keyboard" = "キー設定をリセット";
++"Reset Profile" = "プロファイルをリセット";
++"Retina output" = "Retina 出力";
++"Ridge Racer 6 could not start" = "Ridge Racer 6 を起動できませんでした";
++"Right shoulder" = "右ショルダーボタン";
++"Right stick click" = "右スティック押し込み";
++"Right stick down" = "右スティック下";
++"Right stick left" = "右スティック左";
++"Right stick right" = "右スティック右";
++"Right stick up" = "右スティック上";
++"Right stick ←" = "右スティック ←";
++"Right stick ↑" = "右スティック ↑";
++"Right stick →" = "右スティック →";
++"Right stick ↓" = "右スティック ↓";
++"Save" = "保存";
++"Save your settings before closing?" = "閉じる前に設定を保存しますか？";
++"Screen" = "画面";
++"Select / back" = "セレクト / 戻る";
++"Select All" = "すべて選択";
++"Select a digital controller button in the table." = "表内のデジタルボタンを選択してください。";
++"Select a row first, then Set Key." = "最初に行を選択してからキーを設定してください。";
++"Select a row to change a controller button or keyboard key. Buttons can be swapped without losing another binding. Shift, Ctrl and Alt modifiers work for keyboard shortcuts." = "行を選択してボタンやキーを変更します。ボタンの割り当てを入れ替えられます。Shift、Ctrl、Alt の組み合わせにも対応します。";
++"Sensitivity" = "感度";
++"Set Button…" = "ボタン設定…";
++"Set Key…" = "キー設定…";
++"Set button for %@" = "「%@」のボタンを設定";
++"Set key for %@" = "「%@」のキーを設定";
++"Settings are already saved." = "設定は保存済みです。";
++"Settings could not be read: " = "設定を読み込めませんでした：";
++"Settings could not be saved: " = "設定を保存できませんでした：";
++"Settings saved. They apply when you press Play." = "設定を保存しました。プレイ時に適用されます。";
++"Settings, saves and logs are kept outside the app." = "設定、セーブデータ、ログはアプリ外に保存されます。";
++"Settings, saves, game files and logs stay outside the app. Replacing the app keeps them." = "設定、セーブデータ、ゲームデータ、ログはアプリ外に保存されます。アプリを交換しても保持されます。";
++"Share" = "シェア";
++"Show Metal performance HUD" = "Metal パフォーマンス HUD を表示";
++"Square" = "四角";
++"Square □" = "四角 □";
++"Start / pause" = "スタート / ポーズ";
++"Steer left" = "左にステアリング";
++"Steer right" = "右にステアリング";
++"Test Vibration" = "振動テスト";
++"Texture filtering" = "テクスチャフィルタリング";
++"The bundled game executable could not start." = "同梱のゲーム実行ファイルを起動できませんでした。";
++"The first Play verifies your ISO and copies about 6 GB. Put one ISO beside the app to select it automatically, or choose it below. Later launches reuse the extracted files." = "初回起動時に ISO を確認し、約 6 GB をコピーします。アプリの隣に ISO を置くか下で選択してください。次回以降はコピー済みのデータを使用します。";
++"The game is still running" = "ゲームはまだ実行中です";
++"The image could not be copied. Check that it is complete and that the disk has at least 6 GB free. Partial files are kept for the next attempt." = "ISO をコピーできませんでした。完全なイメージで空き容量が 6 GB 以上あることを確認してください。途中までのファイルは次回のために保持されます。";
++"There is not enough free disk space to copy the game files (about 6 GB)." = "ゲームデータのコピーに必要な空き容量（約 6 GB）がありません。";
++"This build needs the Ridge Racer 6 Europe disc image. The executable on this image does not match." = "Ridge Racer 6 の欧州版ディスクイメージが必要です。実行ファイルが一致しません。";
++"This controller could not vibrate. Try USB or another connection." = "振動できませんでした。USB など別の接続を試してください。";
++"This is not a supported, intact Xbox 360 game disc image." = "対応する正常な Xbox 360 ゲームディスクイメージではありません。";
++"Triangle" = "三角";
++"Triangle △" = "三角 △";
++"Unable to access game files: " = "ゲームデータにアクセスできません：";
++"Unsaved changes. Save Settings or Play to apply them." = "未保存の変更があります。保存またはプレイで適用します。";
++"Unsaved controller changes." = "コントローラー設定に未保存の変更があります。";
++"Unsaved keyboard changes." = "キー設定に未保存の変更があります。";
++"Vibration test sent to the selected controller." = "選択したコントローラーに振動テストを送信しました。";
++"View" = "ビュー";
++"Window" = "ウィンドウ";
++"X button" = "X ボタン";
++"Xbox profile" = "Xbox プロファイル";
++"Y button" = "Y ボタン";
++"Your Ridge Racer 6 Europe disc" = "Ridge Racer 6 欧州版ディスク";

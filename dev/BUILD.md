@@ -31,6 +31,10 @@ The SDK uses MoltenVK 1.4.3 at commit `701747d61a0484e91c205e081a24ca592ffa12b4`
 
 The public package generates original wrapper icon art locally and carries the upstream and dependency license notices. For a private local app, setting `RR6_ICON_XEX` to the extracted, pinned original executable generates the disc's title icon instead. The launcher also detects a private `Contents/Resources/GameData` folder containing the completed import (including `.rr6-ready`); the public package never contains that folder.
 
+## Launcher localization
+
+The macOS package copies all six `macos/localizations/*.lproj` directories into the app resources. The launcher automatically uses the first supported macOS language preference, falling back to English. The game language is selected independently.
+
 ## Validation
 
 - European XEX timestamp, title ID and code layout matched the upstream research; dispatch, aspect, input and CRT function addresses were checked on the actual European image. Code generation and native compilation completed successfully using the original manifest.
