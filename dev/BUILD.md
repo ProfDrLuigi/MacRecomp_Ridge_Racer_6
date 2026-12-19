@@ -36,6 +36,7 @@ The public package generates original wrapper icon art locally and carries the u
 - European XEX timestamp, title ID and code layout matched the upstream research; dispatch, aspect, input and CRT function addresses were checked on the actual European image. Code generation and native compilation completed successfully using the original manifest.
 - Native ISO import extracted 45 files (6,494,345,216 bytes). Repeat preparation retained the cache and invalid media was rejected. The original ISO remains read-only.
 - The actual game reached a race and rendered the track, car and HUD; Metal HUD showed approximately 60 FPS. Test saves and logs were isolated.
+- The launcher’s Metal HUD setting was enabled in an isolated profile, saved, and verified in the running game at approximately 60 FPS. Both Finder and direct launch use the same saved preference.
 - The native controller tuning helper passed its focused mapping and radial stick tests (`pad-tuning-test.cpp`). The SDL driver applies digital remaps and analog tuning only to physical controllers before the keyboard and controller states are merged.
 - The signed app bundle, ZIP, icon and ARM64 executable/runtime dependencies were verified. The private full local bundle's entire game-data file set was compared byte for byte with the imported data.
 - Quiver's portable preparation was tested directly. The Quiver application itself has not been tested; see the manifest and integration notes.

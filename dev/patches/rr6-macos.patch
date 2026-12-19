@@ -3,7 +3,7 @@ index 253eff1..068da5a 100755
 --- a/build-macos.sh
 +++ b/build-macos.sh
 @@ -23,16 +23,16 @@ deployment_target=${RR6_MACOS_DEPLOYMENT_TARGET:-14.0}
- 
+
  if [[ ! -f ../game/default.xex ]]; then
    if [[ $# != 1 ]]; then
 -    echo "Usage: $0 /path/to/Ridge-Racer-6-USA.iso" >&2
@@ -23,19 +23,25 @@ index 253eff1..068da5a 100755
  fi
  if [[ ! -f "$sdk/CMakeLists.txt" ]]; then
 diff --git a/config/rr6_recomp.macos.toml b/config/rr6_recomp.macos.toml
-index 40ce670..dddb453 100644
+index 40ce670..b1c2b58 100644
 --- a/config/rr6_recomp.macos.toml
 +++ b/config/rr6_recomp.macos.toml
-@@ -7,7 +7,7 @@ resolution_scale = 1
+@@ -7,12 +7,13 @@ resolution_scale = 1
  vsync = true
- 
+
  # Disc languages: 1 English, 2 Japanese, 3 German, 4 French, 5 Spanish, 6 Italian.
 -user_language = 1
 +user_language = 3
- 
+
  # Keep fullscreen presentation at logical resolution instead of a Retina
  # back buffer. This does not change the desktop mode or 720p guest rendering.
-@@ -38,3 +38,9 @@ keybind_right_shoulder = "E"
+ window_high_pixel_density = false
+ async_shader_compilation = true
++rr6_metal_hud = false
+
+ # vsync above controls guest timing. For optional strict display VSync,
+ # uncomment all three settings below and restart (may increase latency).
+@@ -38,3 +39,9 @@ keybind_right_shoulder = "E"
  keybind_left_shoulder = "Q"
  keybind_start = "Return,P"
  keybind_back = "Tab"
@@ -46,7 +52,7 @@ index 40ce670..dddb453 100644
 +sdl_pad_sensitivity = 100
 +sdl_pad_mapping = "A,B,X,Y,LB,RB,Start,Back,LS,RS,Up,Down,Left,Right"
 diff --git a/macos/launcher.mm b/macos/launcher.mm
-index 611b1dc..d370047 100644
+index 611b1dc..5d3f094 100644
 --- a/macos/launcher.mm
 +++ b/macos/launcher.mm
 @@ -3,6 +3,7 @@
@@ -54,15 +60,15 @@ index 611b1dc..d370047 100644
  #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
  #include <SDL3/SDL.h>
 +#include <rex/input/sdl/pad_tuning.h>
- 
+
  #include <algorithm>
  #include <atomic>
 @@ -19,6 +20,7 @@
  #include "settings.h"
- 
+
  namespace fs = std::filesystem;
 +namespace pad = rex::input::sdl::tuning;
- 
+
  static void Error(NSString* message, bool headless) {
    fprintf(stderr, "%s\n", message.UTF8String);
 @@ -46,7 +48,7 @@ static bool Prepare(const fs::path& iso, const fs::path& game, bool headless) {
@@ -113,7 +119,7 @@ index 611b1dc..d370047 100644
    return fs::is_regular_file(game / disc::kReadyMarker, ec) &&
        !fs::exists(game / disc::kCopyingMarker, ec) && fs::is_regular_file(game / "default.xex", ec);
  }
-@@ -130,7 +142,7 @@ static fs::path BesideApp(NSBundle* bundle) {
+@@ -130,17 +142,27 @@ static fs::path BesideApp(NSBundle* bundle) {
  }
  static fs::path ChooseImage() {
    NSOpenPanel* panel = [NSOpenPanel openPanel];
@@ -122,7 +128,19 @@ index 611b1dc..d370047 100644
    panel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"iso"]];
    panel.canChooseDirectories = NO;
    panel.allowsMultipleSelection = NO;
-@@ -140,7 +152,7 @@ static std::vector<std::string> GameArguments(const fs::path& data, NSBundle* bu
+   return [panel runModal] == NSModalResponseOK ? fs::path(panel.URL.fileSystemRepresentation) : fs::path{};
+ }
++// An explicitly supplied environment value takes precedence for diagnostics.
++static NSString* MetalHud(const fs::path& data) {
++  NSString* override = NSProcessInfo.processInfo.environment[@"MTL_HUD_ENABLED"];
++  if (override) return override;
++  NSString* document = [NSString stringWithContentsOfFile:Text((data / "rr6_recomp.toml").string())
++      encoding:NSUTF8StringEncoding error:nullptr];
++  return document && launcher::Setting(document.UTF8String, "rr6_metal_hud", "false") == "true"
++      ? @"1" : @"0";
++}
++
+ static std::vector<std::string> GameArguments(const fs::path& data, NSBundle* bundle,
                                               const std::vector<std::string>& extra) {
    const fs::path contents = fs::path(bundle.bundleURL.fileSystemRepresentation) / "Contents";
    std::vector<std::string> args = {
@@ -131,7 +149,7 @@ index 611b1dc..d370047 100644
        "--user_data_root=" + (data / "userdata").string(), "--gpu_plugin=xenos",
        "--hid_mappings_file=" + (contents / "Resources/gamecontrollerdb.txt").string(),
        "--rr6_dlc_folder=" + (data / "DLC").string(),
-@@ -184,6 +196,14 @@ static const Binding kBindings[] = {
+@@ -184,6 +206,14 @@ static const Binding kBindings[] = {
      {"D-pad right", "D-pad →", "D-pad →", "keybind_dpad_right", "Shift+Right"},
  };
  static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[0]);
@@ -143,10 +161,10 @@ index 611b1dc..d370047 100644
 +static NSColor* Theme(CGFloat r, CGFloat g, CGFloat b) {
 +  return [NSColor colorWithSRGBRed:r green:g blue:b alpha:1.0];
 +}
- 
+
  @interface Launcher : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTableViewDataSource,
                                  NSTableViewDelegate> {
-@@ -193,6 +213,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -193,6 +223,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    std::string _document;
    bool _preparing;
    bool _controllerSDL;
@@ -154,7 +172,7 @@ index 611b1dc..d370047 100644
    SDL_Gamepad* _preview;
  }
  @property(nonatomic, strong) NSWindow* window;
-@@ -213,7 +234,10 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -213,7 +244,10 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
  @property(nonatomic, strong) NSPopUpButton* buttonNames;
  @property(nonatomic, strong) NSButton* setKeyButton;
  @property(nonatomic, strong) NSButton* clearKeyButton;
@@ -166,7 +184,7 @@ index 611b1dc..d370047 100644
  - (instancetype)initWithData:(fs::path)data image:(fs::path)iso extra:(std::vector<std::string>)extra;
  - (void)show;
  - (void)play:(id)sender;
-@@ -281,6 +305,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -281,6 +315,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    return YES;
  }
  - (void)buildPages {
@@ -174,7 +192,18 @@ index 611b1dc..d370047 100644
    for (NSTabViewItem* item in [self.tabs.tabViewItems copy]) [self.tabs removeTabViewItem:item];
    self.controls = [NSMutableDictionary new];
    NSView* display = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 740, 450)];
-@@ -332,13 +357,24 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -318,8 +353,9 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   [self popup:@"Texture filtering" key:@"anisotropic_override" items:@[@"4× (standard)", @"8×", @"16×"]
+       tags:@[@3,@4,@5] selected:[self get:"anisotropic_override" fallback:"3"].integerValue view:display y:166];
+   [self check:@"Compile shaders asynchronously" key:@"async_shader_compilation" fallback:"true" view:display y:124];
++  [self check:@"Show Metal performance HUD" key:@"rr6_metal_hud" fallback:"false" view:display y:96];
+   NSTextField* note = [self label:@"720p with logical-resolution output keeps GPU work lower. Higher render scales are experimental and use more memory. VSync may add latency. New shaders can still cause brief drops.\n\nWhile playing: F3 shows statistics; F4 opens advanced settings. Changes here apply on the next launch."
+-      view:display frame:NSMakeRect(20, 15, 680, 92)];
++      view:display frame:NSMakeRect(20, 15, 680, 72)];
+   note.font = [NSFont systemFontOfSize:12]; note.textColor = NSColor.secondaryLabelColor;
+
+   NSView* controls = [[NSView alloc] initWithFrame:display.frame];
+@@ -332,13 +368,24 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    self.rumbleButton = [self button:@"Test Vibration" action:@selector(rumble:) view:controls frame:NSMakeRect(530, 359, 170, 30)];
    self.controllerInput = [self label:@"" view:controls frame:NSMakeRect(20, 316, 680, 40)];
    self.controllerInput.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
@@ -203,7 +232,7 @@ index 611b1dc..d370047 100644
    scroll.hasVerticalScroller = YES; scroll.borderType = NSBezelBorder;
    self.bindings = [[NSTableView alloc] initWithFrame:scroll.bounds];
    self.bindings.rowHeight = 25;
-@@ -355,8 +391,10 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -355,8 +402,10 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    scroll.documentView = self.bindings; [controls addSubview:scroll];
    self.setKeyButton = [self button:@"Set Key…" action:@selector(setKey:) view:controls frame:NSMakeRect(20, 50, 110, 30)];
    self.clearKeyButton = [self button:@"Clear" action:@selector(clearKey:) view:controls frame:NSMakeRect(135, 50, 80, 30)];
@@ -215,7 +244,7 @@ index 611b1dc..d370047 100644
        view:controls frame:NSMakeRect(20, 3, 680, 43)];
    note.font = [NSFont systemFontOfSize:12]; note.textColor = NSColor.secondaryLabelColor;
    [self updateKeyboard];
-@@ -364,44 +402,107 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -364,44 +413,107 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    NSView* files = [[NSView alloc] initWithFrame:display.frame];
    item = [[NSTabViewItem alloc] initWithIdentifier:@"files"];
    item.label = @"Game Files"; item.view = files; [self.tabs addTabViewItem:item];
@@ -263,7 +292,7 @@ index 611b1dc..d370047 100644
 +  [popup selectItemWithTag:current];
 +  popup.identifier = key; popup.target = self; popup.action = @selector(changed:);
 +  self.controls[key] = popup;
-+}
+ }
 +- (void)selectPage:(NSInteger)page {
 +  if (page < 0 || page >= self.tabs.numberOfTabViewItems) return;
 +  [self.tabs selectTabViewItemAtIndex:page];
@@ -273,7 +302,7 @@ index 611b1dc..d370047 100644
 +    button.layer.backgroundColor = (selected ? Theme(0.13,0.25,0.39) : NSColor.clearColor).CGColor;
 +    button.contentTintColor = selected ? Theme(0.37,0.77,1.0) : NSColor.secondaryLabelColor;
 +  }
- }
++}
 +- (void)navigate:(NSButton*)sender { [self selectPage:sender.tag]; }
 +- (void)quit:(id)sender { (void)sender; [NSApp terminate:nil]; }
  - (void)show {
@@ -344,7 +373,7 @@ index 611b1dc..d370047 100644
    self.controllerTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 target:self selector:@selector(updateControllers:) userInfo:nil repeats:YES];
    [NSRunLoop.mainRunLoop addTimer:self.controllerTimer forMode:NSRunLoopCommonModes];
    [self.window center]; [self.window makeKeyAndOrderFront:nil];
-@@ -409,7 +510,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -409,7 +521,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
  }
  - (void)updateReady {
    self.gameStatus.stringValue = Ready(_data) ? @"Game files ready. Choose your settings, then Play."
@@ -353,7 +382,7 @@ index 611b1dc..d370047 100644
  }
  - (void)updateControllers:(id)sender {
    (void)sender;
-@@ -456,7 +557,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -456,7 +568,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    for (int button = 0; button < SDL_GAMEPAD_BUTTON_COUNT; ++button) {
      if (!SDL_GetGamepadButton(_preview, (SDL_GamepadButton)button)) continue;
      NSString* label = nil;
@@ -362,7 +391,7 @@ index 611b1dc..d370047 100644
      else label = Text(SDL_GetGamepadStringForButton((SDL_GamepadButton)button));
      [pressed addObject:label];
    }
-@@ -483,7 +584,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -483,7 +595,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
  }
  - (void)updateKeyboard {
    BOOL enabled = ((NSButton*)self.controls[@"mnk_mode"]).state == NSControlStateValueOn;
@@ -371,7 +400,7 @@ index 611b1dc..d370047 100644
  }
  - (void)changed:(NSControl*)sender {
    NSString* key = sender.identifier;
-@@ -530,6 +631,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -530,6 +642,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
  }
  - (void)save:(id)sender { (void)sender; [self saveSettings]; }
  - (BOOL)prepareGame:(BOOL)choose {
@@ -379,7 +408,15 @@ index 611b1dc..d370047 100644
    fs::path iso = choose ? ChooseImage() : _iso;
    if (!choose && iso.empty() && Ready(_data)) return YES;
    if (!choose && iso.empty()) iso = BesideApp(NSBundle.mainBundle);
-@@ -588,7 +690,11 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -558,6 +671,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+   task.arguments = arguments;
+   NSMutableDictionary* environment = [NSProcessInfo.processInfo.environment mutableCopy];
+   environment[@"RR6_MACOS_RELEASE_USER_ROOT"] = Text(_data.string());
++  environment[@"MTL_HUD_ENABLED"] = MetalHud(_data);
+   task.environment = environment;
+   task.currentDirectoryURL = [NSURL fileURLWithPath:Text(_data.string()) isDirectory:YES];
+   __weak Launcher* weakSelf = self;
+@@ -588,7 +702,11 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
  - (id)tableView:(NSTableView*)table objectValueForTableColumn:(NSTableColumn*)column row:(NSInteger)row {
    (void)table;
    if ([column.identifier isEqualToString:@"action"]) return Text(kBindings[row].action);
@@ -392,7 +429,7 @@ index 611b1dc..d370047 100644
    return self.keys[row];
  }
  - (void)tableView:(NSTableView*)table setObjectValue:(id)value forTableColumn:(NSTableColumn*)column row:(NSInteger)row {
-@@ -598,8 +704,40 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -598,8 +716,40 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
    _changes[kBindings[row].key] = launcher::Quote(self.keys[row].UTF8String);
    self.status.stringValue = @"Unsaved keyboard changes.";
  }
@@ -434,7 +471,7 @@ index 611b1dc..d370047 100644
  }
  - (void)clearKey:(id)sender {
    (void)sender;
-@@ -652,6 +790,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
+@@ -652,6 +802,7 @@ static constexpr NSInteger kBindingCount = sizeof(kBindings) / sizeof(kBindings[
      [self.bindings reloadData];
    }
  }
@@ -442,7 +479,7 @@ index 611b1dc..d370047 100644
  - (void)openDLC:(id)sender { (void)sender; [self openFolder:_data / "DLC"]; }
  - (void)openData:(id)sender { (void)sender; [self openFolder:_data]; }
  - (void)openLogs:(id)sender { (void)sender; [self openFolder:_data / "logs"]; }
-@@ -736,7 +875,7 @@ int main(int argc, char** argv) {
+@@ -736,13 +887,14 @@ int main(int argc, char** argv) {
        if (!fs::exists(data / "rr6_recomp.toml"))
          fs::copy_file(contents / "Resources/rr6_recomp.toml", data / "rr6_recomp.toml");
        if (direct) {
@@ -451,8 +488,15 @@ index 611b1dc..d370047 100644
            if (iso.empty()) iso = BesideApp(bundle);
            if (iso.empty()) iso = ChooseImage();
            if (iso.empty()) return 0;
+           if (!Prepare(iso, data / "game", false)) return 1;
+         }
+         setenv("RR6_MACOS_RELEASE_USER_ROOT", data.c_str(), 1);
++        setenv("MTL_HUD_ENABLED", MetalHud(data).UTF8String, 1);
+         std::vector<std::string> args{(contents / "MacOS/rr6_recomp").string()};
+         const auto gameArgs = GameArguments(data, bundle, extra);
+         args.insert(args.end(), gameArgs.begin(), gameArgs.end());
 diff --git a/macos/package.py b/macos/package.py
-index 24db9fc..79a50f4 100644
+index 24db9fc..a2b86fd 100644
 --- a/macos/package.py
 +++ b/macos/package.py
 @@ -66,6 +66,18 @@ def package(build, sdk, arch, output):
@@ -471,7 +515,7 @@ index 24db9fc..79a50f4 100644
 +                    suffix = "@2x" if scale == 2 else ""
 +                    run("sips", "-z", pixels, pixels, master, "--out", iconset / f"icon_{size}x{size}{suffix}.png")
 +            run("iconutil", "-c", "icns", iconset, "-o", resources / "RR6.icns")
- 
+
          # Respect the deployment target of the existing build, rather than
          # claiming support for an older macOS than its dependencies require.
 @@ -89,7 +101,8 @@ def package(build, sdk, arch, output):
@@ -516,6 +560,39 @@ index 24db9fc..79a50f4 100644
              "The native launcher opens before the game. Choose options, then Play.\n"
              "If the image cannot be located automatically, Play asks you to choose it.\n"
              "First Play verifies the disc executable and copies about 6 GB of files.\n"
+@@ -150,6 +165,7 @@ def package(build, sdk, arch, output):
+             "New or changed packages are checked and installed at game startup.\n"
+             "Display offers language, full screen/windowed mode, render resolution,\n"
+             "Retina output, optional display VSync, smoothing and texture filtering.\n"
++            "Enable Show Metal performance HUD to see GPU and frame timing statistics.\n"
+             "Save Settings or Play applies edits; unrelated custom settings are retained.\n"
+             "The launcher returns when the game closes and reloads F4 changes.\n\n"
+             "Pair a controller over Bluetooth or connect USB. Controls shows connected\n"
+diff --git a/src/frame_stats.cpp b/src/frame_stats.cpp
+index 6f75b96..f69b7d6 100644
+--- a/src/frame_stats.cpp
++++ b/src/frame_stats.cpp
+@@ -19,12 +19,20 @@
+ #include <chrono>
+ #include <cstdint>
+
++#include <rex/cvar.h>
+ #include <rex/hook.h>
+ #include <rex/logging.h>
+ #include <rex/ppc/context.h>
+
+ #include "generated/default/rr6_recomp_init.h"
+
++#if defined(__APPLE__)
++// The macOS launcher reads this before Metal initialization. Saving settings
++// through the SDK preserves the preference for the next launch.
++REXCVAR_DEFINE_BOOL(rr6_metal_hud, false, "RR6",
++                    "Show the Metal performance HUD (restart via the macOS launcher to apply).");
++#endif
++
+ namespace {
+
+ using Clock = std::chrono::steady_clock;
 diff --git a/tools/disc_icon.py b/tools/disc_icon.py
 index 11223d8..a868bd9 100644
 --- a/tools/disc_icon.py
@@ -523,12 +600,12 @@ index 11223d8..a868bd9 100644
 @@ -8,14 +8,14 @@ import subprocess
  import tempfile
  import zlib
- 
+
 -SUPPORTED_XEX = "39d3c0004ec62aeb0fe3e7e1889cf25d98fbd27987b6bc6b5ff30a56ffba6c00"
 +SUPPORTED_XEX = "487952c4306ddd4a0f418702cb8cb18f28f2820e0129680e99dcf9aa20a8f6f9"
  PNG = b"\x89PNG\r\n\x1a\n"
- 
- 
+
+
  def extract_title_icon(xex, rexglue, directory):
      xex, rexglue = Path(xex).resolve(), Path(rexglue).resolve()
      if sha256(xex.read_bytes()).hexdigest() != SUPPORTED_XEX:
